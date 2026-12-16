@@ -165,4 +165,17 @@ assert.equal(smallExact.packets.length,1);
 g.draw(ctx,smallExact.packets[0]);
 assert.deepEqual((await g.readFrame(g.read({data:bytes,width:800,height:800}),key,exactState)).data,solid);
 console.log('PASS Square Full RGB preserves exact colors in one compressed grid or up to ten uncompressed grids');
+
+const palettePattern = new Uint8ClampedArray(48 * 48 * 4);
+const paletteColors = [[255,0,0,255],[0,255,0,255],[0,0,255,255],[255,255,255,255]];
+for (let i=0;i<48*48;i++) palettePattern.set(paletteColors[i%4],i*4);
+const paletteFrame = await g.paletteRGBFrame(palettePattern,213,key,48);
+assert.equal(paletteFrame.packets.length,1);
+assert.equal(paletteFrame.image.bytes,704);
+g.draw(ctx,paletteFrame.packets[0]);
+const paletteDecoded = await g.readFrame(g.read({data:bytes,width:800,height:800}),key,{});
+assert.equal(paletteDecoded.w,48);
+assert.equal(paletteDecoded.h,48);
+assert.deepEqual(paletteDecoded.data,palettePattern);
+console.log('PASS 48×48 square palette preserves single-pixel color placement in one calibrated grid');
 })().catch(e=>{console.error(e);process.exitCode=1});
