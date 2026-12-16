@@ -2,6 +2,15 @@
 
 Pulse opens the front and rear cameras in one AVFoundation MultiCam session. The front camera feeds a 52×52 color optical grid. The rear camera looks at that grid on the mirrored TV and passes the camera image through Pulse's calibrated optical decoder. The app bundles the codec and interface locally and does not use the desktop server.
 
+## Install from Windows
+
+1. Open the latest successful [iPhone build](https://github.com/mathieuChabab/pulse-visual-feed/actions/workflows/ios.yml) in GitHub Actions. Sign in with access to the repository, download the **Pulse-iPhone** artifact, and extract `Pulse.ipa`.
+2. Install [Sideloadly](https://sideloadly.io/) on Windows. Connect and unlock your iPhone, then tap **Trust** if prompted.
+3. Open the IPA in Sideloadly, select your iPhone, and sign and install with your Apple Account. Follow the iPhone prompts for Developer Mode and developer trust. The GitHub package needs this local signing step.
+4. Open Pulse, allow camera access, start **Screen Mirroring**, then tap **Start both cameras**. Aim the rear camera at the full grid on the TV.
+
+With a free Apple Account the signature lasts seven days. Refresh it through Sideloadly to keep using Pulse.
+
 ## Install and try on an iPhone
 
 1. Open [Pulse.xcodeproj](Pulse.xcodeproj) from a checkout of the full repository in Xcode on a Mac. The build bundles the shared codec and CSS from the checkout.

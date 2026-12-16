@@ -31,3 +31,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build
       - name: Verify bundled interface
         run: test -s "$RUNNER_TEMP/pulse/Build/Products/Debug-iphoneos/Pulse.app/Pulse.html"
+      - name: Package iPhone app for local signing
+        run: |
+          mkdir -p "$RUNNER_TEMP/pulse-package/Payload"
+          ditto "$RUNNER_TEMP/pulse/Build/Products/Debug-iphoneos/Pulse.app" \
+            "$RUNNER_TEMP/pulse-package/Payload/Pulse.app"
+          cd "$RUNNER_TEMP/pulse-package"
+          ditto -c -k --keepParent Payload Pulse.ipa
+          unzip -t Pulse.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pulse-iPhone
+          path: ${{ runner.temp }}/pulse-package/Pulse.ipa
+          if-no-files-found: error
