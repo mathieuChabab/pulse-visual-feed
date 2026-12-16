@@ -181,6 +181,8 @@ const leftSwatches = [100,140,180,220];
 const rightSwatches = [580,620,660,700];
 const swatchGroups = [leftSwatches,swatchX,rightSwatches];
 const swatchY = [45, 755];
+const alignmentDots = [[52,102],[748,102],[748,698],[52,698]];
+const dotHalfSize = 9;
 
 function draw(ctx, packet) {
   if (ctx.canvas.width !== 800) ctx.canvas.width = 800;
@@ -190,6 +192,10 @@ function draw(ctx, packet) {
   for (let i = 0; i < 4; i++) {
     ctx.fillStyle = colors[i];
     ctx.fillRect(i % 2 ? 740 : 20, i > 1 ? 740 : 20, 40, 40);
+  }
+  ctx.fillStyle = 'black';
+  for (const [x,y] of alignmentDots) {
+    ctx.fillRect(x-dotHalfSize,y-dotHalfSize,2*dotHalfSize,2*dotHalfSize);
   }
   if (Array.isArray(packet)) {
     const [upper, lower] = packet.map(encode);
@@ -228,25 +234,62 @@ function refine(image,points){return points.map((point,index)=>{const label=[1,2
 function markers(image,prior){if(prior){try{return refine(image,prior)}catch{}}const step=3,w=Math.floor(image.width/step),h=Math.floor(image.height/step),labels=new Uint8Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const j=((y*step+1)*image.width+x*step+1)*4,r=image.data[j],g=image.data[j+1],b=image.data[j+2];labels[y*w+x]=classify(r,g,b)}
  const best=Array(4).fill(null),visited=new Uint8Array(labels.length),queue=new Int32Array(labels.length);for(let i=0;i<labels.length;i++){const label=labels[i];if(!label||visited[i])continue;let head=0,tail=1,sumX=0,sumY=0,minX=w,maxX=0,minY=h,maxY=0;queue[0]=i;visited[i]=1;while(head<tail){const p=queue[head++],x=p%w,y=Math.floor(p/w);sumX+=x;sumY+=y;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);for(const q of [x>0?p-1:-1,x+1<w?p+1:-1,y>0?p-w:-1,y+1<h?p+w:-1])if(q>=0&&!visited[q]&&labels[q]===label){visited[q]=1;queue[tail++]=q}}const bw=maxX-minX+1,bh=maxY-minY+1;if(tail>=9&&bw/bh>.45&&bw/bh<2.2&&tail/(bw*bh)>.55&&(!best[label-1]||tail>best[label-1].area))best[label-1]={x:sumX/tail*step+1.5,y:sumY/tail*step+1.5,area:tail}}
  if(best.some(p=>!p))throw Error('Fit all four colored corners in view');return refine(image,[best[0],best[1],best[3],best[2]])}
-function read(image, tracker) {
-  const corners = markers(image, tracker?.corners);
-  if (tracker) tracker.corners = corners;
-  const map = root.PulseCodec.project(corners);
-  let area = 0;
-  for (let i = 0; i < 4; i++) {
-    const a = corners[i], b = corners[(i + 1) % 4];
-    area += a.x * b.y - a.y * b.x;
-  }
-  if (area < 20000) throw Error('Move closer and keep the full grid visible');
-
-  function shade(x, y) {
-    const p = map((x - 40) / 720, (y - 40) / 720);
-    const ix = Math.round(p.x), iy = Math.round(p.y);
-    if (ix < 0 || iy < 0 || ix >= image.width || iy >= image.height) {
-      throw Error('Grid outside camera view');
+function findAlignmentDots(image, projectPoint) {
+  const points = [];
+  for (const [x,y] of alignmentDots) {
+    function sample(dx, dy) {
+      const p = projectPoint(x+dx,y+dy);
+      const ix = Math.round(p.x), iy = Math.round(p.y);
+      if (ix < 0 || ix >= image.width || iy < 0 || iy >= image.height) return null;
+      const i = (iy*image.width+ix)*4;
+      return (image.data[i]+image.data[i+1]+image.data[i+2])/3;
     }
-    const j = (iy * image.width + ix) * 4;
-    return (image.data[j] + image.data[j + 1] + image.data[j + 2]) / 3;
+    const surround = [[-18,-18],[18,-18],[18,18],[-18,18]].map(([dx,dy]) => sample(dx,dy));
+    if (surround.some(value => value === null)) return null;
+    const bright = surround.reduce((sum,value) => sum+value,0)/4;
+    const threshold = bright*.62;
+    let sumX=0, sumY=0, count=0, edge=0;
+    for (let dy=-15;dy<=15;dy+=2) {
+      for (let dx=-15;dx<=15;dx+=2) {
+        const value=sample(dx,dy);
+        if (value === null) return null;
+        if (value >= threshold) continue;
+        sumX+=dx;sumY+=dy;count++;
+        if (Math.abs(dx)===15 || Math.abs(dy)===15) edge++;
+      }
+    }
+    if (count<40 || count>130 || edge>4) return null;
+    const dx=sumX/count,dy=sumY/count;
+    if (Math.abs(dx)>7 || Math.abs(dy)>7) return null;
+    points.push(projectPoint(x+dx,y+dy));
+  }
+  return points;
+}
+
+function gridProjection(image, tracker) {
+  const corners = markers(image,tracker?.corners);
+  if (tracker) tracker.corners=corners;
+  let area=0;
+  for (let i=0;i<4;i++) {
+    const a=corners[i],b=corners[(i+1)%4];
+    area+=a.x*b.y-a.y*b.x;
+  }
+  if (area<20000) throw Error('Move closer and keep the full grid visible');
+  const map=root.PulseCodec.project(corners);
+  return {corners,projectPoint:(x,y) => map((x-40)/720,(y-40)/720)};
+}
+
+function read(image, tracker) {
+  const {corners,projectPoint}=gridProjection(image,tracker);
+  return sampleGrid(image,corners,projectPoint);
+}
+
+function sampleGrid(image,corners,projectPoint) {
+  function shade(x,y) {
+    const p=projectPoint(x,y),ix=Math.round(p.x),iy=Math.round(p.y);
+    if (ix<0||iy<0||ix>=image.width||iy>=image.height) throw Error('Grid outside camera view');
+    const j=(iy*image.width+ix)*4;
+    return (image.data[j]+image.data[j+1]+image.data[j+2])/3;
   }
 
   function measureRail(xs, y) {
@@ -310,6 +353,38 @@ async function readFrame(result, key, state) {
   }
   assemble(state, upper);
   return assemble(state, lower);
+}
+
+async function readAlignedFrame(image,key,state,tracker) {
+  const {corners,projectPoint}=gridProjection(image,tracker);
+  const decodeAt = async projection => {
+    const result=sampleGrid(image,corners,projection);
+    return {result,frame:await readFrame(result,key,state)};
+  };
+  const alignedProjection = () => {
+    const dots=findAlignmentDots(image,projectPoint);
+    if (!dots) return null;
+    const map=root.PulseCodec.project(dots);
+    return (x,y) => map((x-52)/696,(y-102)/596);
+  };
+  if (tracker.prefersDots) {
+    const aligned=alignedProjection();
+    if (aligned) {
+      try { return await decodeAt(aligned); } catch {}
+    }
+    const decoded=await decodeAt(projectPoint);
+    tracker.prefersDots=false;
+    return decoded;
+  }
+  try {
+    return await decodeAt(projectPoint);
+  } catch (error) {
+    const aligned=alignedProjection();
+    if (!aligned) throw error;
+    const decoded=await decodeAt(aligned);
+    tracker.prefersDots=true;
+    return decoded;
+  }
 }
 
 async function sealPart(payload, seq, part, total, encoding, key) {
@@ -533,5 +608,5 @@ async function singleFrame(rgba,seq,k,color) {
   const plain = prepare(rgba,seq,color);
   return {packet:await seal(plain,k), image:restore(plain)};
 }
-root.PulseCodec.grid={paletteRGBFrame,squareRGBFrame,readFrame,pairedFrame,singleFrame,packets,assemble,preview,DEV_KEY,randomKey,key,encrypt,decrypt,encode,decode,draw,read};
+root.PulseCodec.grid={readAlignedFrame,paletteRGBFrame,squareRGBFrame,readFrame,pairedFrame,singleFrame,packets,assemble,preview,DEV_KEY,randomKey,key,encrypt,decrypt,encode,decode,draw,read};
 })(typeof globalThis!=='undefined'?globalThis:this);

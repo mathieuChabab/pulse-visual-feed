@@ -206,4 +206,26 @@ for (const y of [45,755]) for (const x of [100,140,180,220,580,620,660,700]) {
 }
 await assert.rejects(async () => g.readFrame(g.read({data:litUnevenly,width:800,height:800}),key,{}));
 console.log('PASS 52×52 fits in one grid and side calibration recovers a frame that center-only calibration misses');
+
+// Shift the colored corner centers without shifting the data or registration dots.
+g.draw(ctx,detailGrid.packets[0]);
+const markerColors = ['#ff2020','#20e040','#2060ff','#ffe020'];
+for (let i=0;i<4;i++) {
+  const x=i%2?740:20,y=i>1?740:20;
+  ctx.fillStyle='white';ctx.fillRect(x,y,40,40);
+  ctx.fillStyle=markerColors[i];
+  ctx.fillRect(x+(i%2?-5:5),y+(i>1?5:-5),40,40);
+}
+const angleImage={data:bytes,width:800,height:800};
+await assert.rejects(async () => g.readFrame(g.read(angleImage),key,{}));
+const angleTracker={};
+const realigned=await g.readAlignedFrame(angleImage,key,{},angleTracker);
+assert.equal(angleTracker.prefersDots,true);
+assert.deepEqual(realigned.frame.data,detailGrid.image.data);
+g.draw(ctx,detailGrid.packets[0]);
+ctx.fillStyle='white';
+for (const [x,y] of [[52,102],[748,102],[748,698],[52,698]])ctx.fillRect(x-9,y-9,18,18);
+assert.deepEqual((await g.readAlignedFrame(angleImage,key,{},angleTracker)).frame.data,detailGrid.image.data);
+assert.equal(angleTracker.prefersDots,false);
+console.log('PASS alignment dots recover a frame with displaced colored markers and fall back for legacy grids');
 })().catch(e=>{console.error(e);process.exitCode=1});
