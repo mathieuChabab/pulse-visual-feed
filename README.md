@@ -53,3 +53,5 @@ V15 defaults: 45 grid updates/sec, Full RGB, gradient fallback, automatic webcam
 Sender update: removed Part hold control and artificial dwell. Every completed send advances to the next multipart packet at the target send cadence. Receiver V15 remains compatible. Full-frame reception still requires all parts; high send rates may outrun the camera and reduce complete image delivery.
 
 V16 defaults to Fast color. Each 32×24 frame is independently encoded in one grid (338 image bytes), with 3-bit luminance using the frame’s brightness range and 4-bit chroma channels shared across 4×4 blocks. With independent frames, missing a grid only drops that image. The 45 FPS target remains selectable and the receiver reports completed images per second. Full RGB multipart remains available. Refresh both pages to use Fast color.
+
+V17 Fast color preserves local brightness detail by storing a separate luminance range for each 8×6 tile. Frames still use one grid at 32×24 with a 368-byte image payload. The receiver can also decode V16 Fast color frames. Refresh both pages for the detail improvement.

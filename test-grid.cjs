@@ -21,7 +21,7 @@ const fastAssembly = {};
 // Skip sequence 201 entirely, as if the camera missed it.
 for (const [seq, input] of [[200,noisy],[202,swatches]]) {
   const {packet:fastPacket,image} = await g.singleFrame(input,seq,key,'fast');
-  assert.equal(image.bytes,338);
+  assert.equal(image.bytes,368);
   g.draw(ctx,fastPacket);
   const frame = g.assemble(fastAssembly,await g.decrypt(g.read({data:bytes,width:800,height:800}).packet,key));
   assert.equal(frame.seq,seq);
@@ -34,4 +34,17 @@ for (const [seq, input] of [[200,noisy],[202,swatches]]) {
   }
 }
 console.log('PASS fast color uses one grid per 32×24 image and recovers immediately after a dropped grid');
+
+// A bright background used to flatten a subtle edge into one brightness level.
+const lowContrast = new Uint8ClampedArray(64 * 48 * 4);
+for (let y = 0; y < 48; y++) for (let x = 0; x < 64; x++) {
+  const value = y < 12 && x < 16 ? (x < 8 ? 106 : 112) : x < 32 ? 0 : 255;
+  lowContrast.set([value,value,value,255], (y*64+x)*4);
+}
+const {packet:detailPacket} = await g.singleFrame(lowContrast,203,key,'fast');
+g.draw(ctx,detailPacket);
+const detail = await g.decrypt(g.read({data:bytes,width:800,height:800}).packet,key);
+assert.equal(detail.data[3*4],106);
+assert.equal(detail.data[4*4],112);
+console.log('PASS fast color preserves a subtle edge alongside full black and white in one grid');
 })().catch(e=>{console.error(e);process.exitCode=1});
