@@ -2,17 +2,9 @@
 
 .receiver-topbar{display:flex;justify-content:space-between;align-items:center;gap:12px}.version-badge{display:inline-block;padding:7px 11px;border:1px solid #438269;border-radius:999px;background:#15392e;color:#9bf3cc;font:600 13px ui-monospace,monospace;white-space:nowrap}
 
-.fullscreen-hint{display:none}
-#transmitter:fullscreen{width:100vw;height:100dvh;padding:24px;background:#0c1220;display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,28%);gap:24px;align-items:center;overflow:hidden}
-#transmitter:fullscreen>.card:first-child{padding:0;border:0;background:transparent;display:flex;justify-content:center;align-items:center;min-width:0;height:100%}
-#transmitter:fullscreen #qr{width:min(100%,calc(100dvh - 48px));height:auto;max-height:calc(100dvh - 48px);aspect-ratio:1;object-fit:contain}
-#transmitter:fullscreen>.card:last-child{max-height:calc(100dvh - 48px);overflow:auto}
-#transmitter:fullscreen .fullscreen-hint{display:block;font-size:12px;color:#7ce5bc}
-@media(max-width:650px){#transmitter:fullscreen{padding:12px;gap:12px;grid-template-columns:minmax(0,1fr) minmax(140px,30%)}#transmitter:fullscreen>.card:last-child{padding:10px}#transmitter:fullscreen h2{font-size:16px}}
-
 .scene-picker{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:12px 0 16px}.scene-picker select{width:100%;min-width:0}
 
-.preview-label{display:flex;justify-content:space-between;gap:8px;font-size:14px;margin:16px 0 8px}.preview-label span{font-size:12px;font-weight:400;color:#7ce5bc}#transmitter:fullscreen canvas.output{max-height:23dvh;object-fit:contain}
+.preview-label{display:flex;justify-content:space-between;gap:8px;font-size:14px;margin:16px 0 8px}.preview-label span{font-size:12px;font-weight:400;color:#7ce5bc}
 
 .key-panel{margin:20px 0}.key-panel label{flex-wrap:wrap}.key-panel input{font:15px ui-monospace,monospace;letter-spacing:1px;width:min(100%,380px);padding:12px;border:1px solid #536d8f;border-radius:8px;background:#0c1220;color:#eaf2ff}.key-panel button{margin-top:12px}
 
@@ -33,3 +25,28 @@
 @media(orientation:landscape){.receiver-views{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.receiver-page main{gap:4px}.receiver-page button{padding:5px 14px;min-height:34px}.receiver-page #stats{min-height:14px;max-height:28px}}
 
 .receiver-page #cameraChoice{font-size:12px;padding:6px;min-width:0;max-width:42%}.receiver-page .controls:has(#cameraChoice) .dev-note{display:none}
+
+
+/* Sender and TV projection keep the live source beside the entire optical grid. */
+.sender-page main{max-width:1300px;padding:0 max(12px,env(safe-area-inset-right)) 24px max(12px,env(safe-area-inset-left))}
+.sender-stage{position:relative;min-height:100vh;min-height:100svh;display:grid;grid-template-columns:minmax(0, 1fr) minmax(0, 2fr);align-items:center;gap:clamp(8px,2vw,24px);padding:22px 0 48px;background:#0c1220}
+.sender-source,.sender-grid{min-width:0;display:grid;place-items:center}
+.sender-stage #qr{width:min(100%,calc(100svh - 70px));height:auto;aspect-ratio:1;object-fit:contain}
+.sender-stage #preview{max-height:calc(100svh - 70px);object-fit:contain;display:block}
+.sender-details-link,.sender-exit{position:absolute;bottom:8px;right:0}
+.sender-exit{display:none}
+.sender-details{max-width:900px;margin:auto;padding:18px 0;scroll-margin-top:12px}
+.sender-details h1{margin:0;font-size:28px}
+.sender-controls,.sender-links{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+.sender-settings,.sender-info{display:grid;gap:14px}
+.sender-settings{grid-template-columns:1fr 2fr 2fr}
+.sender-settings label{display:grid;min-width:0;font-size:13px}
+.sender-settings select{min-width:0;width:100%}
+.sender-info{grid-template-columns:minmax(0,1fr) minmax(0,2fr);margin-top:20px}
+.sender-info #status{overflow-wrap:anywhere}
+.sender-info #sentPreview{max-width:260px;display:block}
+.sender-focus{overflow:hidden}
+.sender-focus .sender-stage,.sender-stage:fullscreen{position:fixed;inset:0;width:100%;height:100dvh;min-height:0;z-index:2;padding:12px max(12px,env(safe-area-inset-right)) 50px max(12px,env(safe-area-inset-left));background:#0c1220}
+.sender-focus .sender-details-link,.sender-stage:fullscreen .sender-details-link{display:none}
+.sender-focus .sender-exit,.sender-stage:fullscreen .sender-exit{display:block;right:12px}
+@media(max-width:600px){.sender-settings{grid-template-columns:1fr}.sender-info{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}.sender-details h1{font-size:22px}}

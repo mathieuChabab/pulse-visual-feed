@@ -4,12 +4,33 @@ small.width=64;small.height=48;
 let encrypting=false,keyPromise=null,nextSend=0,sentTimes=[],packetQueue=[],queuedImage=null,queuedTotal=0,sourceRevision=0;
 let stream=null,seq=0,running=true,last=0,origin=performance.now();
 function resetTransfer(){packetQueue=[];sourceRevision++}
-function stop(){resetTransfer();stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('camera').textContent='Use webcam';$('sourceKind').textContent='Test scene'}
-$('camera').onclick=async()=>{if(stream){stop();return}let incoming;try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Open http://localhost:8080/sender.html on the desktop to allow camera access');$('camera').disabled=true;$('camera').textContent='Opening camera...';incoming=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}},audio:false});$('video').srcObject=incoming;await $('video').play();stream=incoming;resetTransfer();$('camera').textContent='Stop webcam';$('sourceKind').textContent='Webcam';$('sceneHelp').textContent='Live webcam is being transmitted. Both previews show the camera: the transmitted preview shows the detail that actually fits. Choose a test scene to switch back.'}catch(e){incoming?.getTracks().forEach(t=>t.stop());stop();$('sceneHelp').textContent='Webcam: '+e.message}finally{$('camera').disabled=false}};
+function stop(){resetTransfer();stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('camera').textContent='Use camera';$('sourceKind').textContent='Test scene'}
+$('camera').onclick=async()=>{if(stream){stop();return}let incoming;try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Open the sender on trusted HTTPS on your phone, or localhost on the desktop');$('camera').disabled=true;$('camera').textContent='Opening camera...';incoming=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}},audio:false});$('video').srcObject=incoming;await $('video').play();stream=incoming;resetTransfer();$('camera').textContent='Stop camera';$('sourceKind').textContent='Webcam';$('sceneHelp').textContent='Live webcam is being transmitted. Both previews show the camera: the transmitted preview shows the detail that actually fits. Choose a test scene to switch back.'}catch(e){incoming?.getTracks().forEach(t=>t.stop());stop();$('sceneHelp').textContent='Webcam: '+e.message}finally{$('camera').disabled=false}};
 $('test').onclick=()=>{stop();$('scene').value='timer';updateSceneHelp()};
 $('scene').onchange=()=>{stop();updateSceneHelp()};$('colorMode').onchange=resetTransfer;
-function updateSceneHelp(){$('sceneHelp').textContent=$('scene').value==='timer'?'Timer: minutes:seconds.tenths above the frame number. Photograph both screens together to compare delay.':'The live animation is sent as encrypted pixel-grid frames. Choose another scene here, even in full screen.'}
-$('pause').onclick=()=>{running=!running;$('pause').textContent=running?'Pause':'Resume'};$('full').onclick=()=>{$('transmitter').requestFullscreen().catch(e=>$('status').textContent=e.message)};
+function updateSceneHelp(){$('sceneHelp').textContent=$('scene').value==='timer'?'Timer: minutes:seconds.tenths above the frame number. Photograph both screens together to compare delay.':'The live animation is sent as encrypted pixel-grid frames. Choose another scene from the controls below.'}
+$('pause').onclick=()=>{running=!running;$('pause').textContent=running?'Pause':'Resume'};
+const stage = $('transmitter');
+const root = document.documentElement;
+function exitFullScreen() {
+  if (document.fullscreenElement === stage) {
+    document.exitFullscreen().catch(error => { $('status').textContent = error.message; });
+  } else {
+    root.classList.remove('sender-focus');
+  }
+}
+$('full').onclick=async()=>{
+  if (stage.requestFullscreen) {
+    try { await stage.requestFullscreen(); return; } catch {}
+  }
+  // iPhone Safari may restrict element fullscreen. Keep both views together in-page.
+  root.classList.add('sender-focus');
+};
+const exitButton = $('exitFull');
+if (exitButton) exitButton.onclick=exitFullScreen;
+window.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && root?.classList.contains('sender-focus')) exitFullScreen();
+});
 // A pixel font keeps the timer legible after 64 x 48 monochrome sampling.
 const glyphs={'0':['111','101','101','101','111'],'1':['010','110','010','010','111'],'2':['111','001','111','100','111'],'3':['111','001','111','001','111'],'4':['101','101','111','001','001'],'5':['111','100','111','001','111'],'6':['111','100','111','101','111'],'7':['111','001','010','010','010'],'8':['111','101','111','101','111'],'9':['111','101','111','001','111'],':':['000','010','000','010','000'],'.':['000','000','000','000','010']};
 function text(value,x,y){ctx.fillStyle='white';for(const ch of value){const rows=glyphs[ch];rows.forEach((row,dy)=>{for(let dx=0;dx<3;dx++)if(row[dx]==='1')ctx.fillRect(x+dx*2,y+dy*2,2,2)});x+=8}}
