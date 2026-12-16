@@ -78,4 +78,19 @@ assert.deepEqual(lightFrame.data,light.image.data);
 assert(lightFrame.data[0] > lightFrame.data[2]);
 assert(lightFrame.data[35*4+2] > lightFrame.data[35*4]);
 console.log('PASS Light color uses one grid and retains warm and cool hues');
+const paired = await g.pairedFrame(swatches,207,key);
+const nextPair = await g.pairedFrame(subtle,208,key);
+assert.equal(paired.packets.length,2);
+async function scanPart(packet) {
+  g.draw(ctx,packet);
+  return g.decrypt(g.read({data:bytes,width:800,height:800}).packet,key);
+}
+const pairState = {};
+assert.equal(g.assemble(pairState,await scanPart(paired.packets[0])),null);
+assert.equal(g.assemble(pairState,await scanPart(nextPair.packets[1])),null);
+const combined = g.assemble(pairState,await scanPart(nextPair.packets[0]));
+assert.equal(combined.w,48);
+assert.equal(combined.h,40);
+assert.deepEqual(combined.data,nextPair.image.data);
+console.log('PASS two optical grids reconstruct 48×40 and never mix halves from different images');
 })().catch(e=>{console.error(e);process.exitCode=1});
