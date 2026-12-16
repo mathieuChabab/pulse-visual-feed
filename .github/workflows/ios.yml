@@ -1,0 +1,33 @@
+name: iPhone build
+
+on:
+  push:
+    paths:
+      - 'ios/**'
+      - 'app.css'
+      - 'codec.js'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'app.css'
+      - 'codec.js'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned iPhone app
+        run: |
+          xcodebuild -project ios/Pulse.xcodeproj -scheme Pulse \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/pulse" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Verify bundled interface
+        run: test -s "$RUNNER_TEMP/pulse/Build/Products/Debug-iphoneos/Pulse.app/Pulse.html"
