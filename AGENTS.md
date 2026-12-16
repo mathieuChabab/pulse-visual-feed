@@ -1,0 +1,1 @@
+After each completed project update, run the relevant checks, commit the intended changes, and push to the configured GitHub remote, as requested by the user. Never commit private certificates, private keys, .env files, or python-libs. Do not claim a push succeeded until the remote confirms it. If no remote is configured, ask for the repository URL.

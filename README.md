@@ -1,0 +1,29 @@
+# Pulse V5 — encrypted optical video
+
+Run start.cmd. It prints the desktop sender and iPhone setup URLs. Existing certificate installation still works. Refresh both apps to load V5.
+
+The sender displays a custom 72 by 72 binary grid with red, green, blue and yellow corner markers. No QR encoder or decoder is loaded. The receiver locates the markers, corrects perspective, samples cells, corrects single-bit errors per 12-bit Hamming codeword, and decrypts the packet. Frames carry 64 by 48 monochrome pixels and a frame number. Full screen, timer, five animations, webcam, live source and held transmitted-frame previews are retained.
+
+## Developer mode
+
+V4 auto-pairs using a public fixed development key. No typing, key controls, or local storage of a secret is used. AES-GCM still detects corrupted packets, but this mode provides no confidentiality or authenticity against anyone with the app code. Do not use it for private data. Restore unique secret-key pairing before production use.
+
+## Stability improvements
+
+Interleave each Hamming codeword across the board, spreading adjacent cell damage over distinct codewords. Refine corner centers at full camera resolution, track small local corner regions after acquisition, and reacquire after repeated failures. Skip already-processed camera timestamps and request 60 fps capture where supported. Image resolution remains 64 by 48. The receiver shows the time since the last new frame during a gap. Protocol metadata is now v4; both ends must refresh together.
+
+## Testing
+
+node test-grid.cjs: real rasterized grid → colored marker detection → cell sampling → authenticated pixel reconstruction; perspective distortion; per-byte single-cell correction; 60 adjacent damaged cells; reduced contrast; tracking reacquisition; fresh nonces; incorrect key and tampering rejection.
+node test-timer.cjs: source scenes, exact held transmission preview, startup timing regression.
+node test-codec.cjs and node test-numbers.cjs: retained legacy codec tests (legacy formats are not used by the V3 receiver).
+
+The physical iPhone camera link still needs testing. Speed is a target, not a guaranteed received frame rate. Fit all four colored markers in view, use a steady phone, and avoid glare. This fixed-size encrypted grid can be larger than the previously compressed QR for simple scenes; its decoder is simpler but speed improvements must be measured on the phone.
+
+The server exposes only explicitly allowed app files and the public root certificate; .private keys are never served. It listens on 8080 and 8443 until Ctrl+C. Remove the Pulse certificate profile from the phone after testing if no longer needed. Third-party license files remain in vendor and python-libs for retained dependencies.
+
+High-FPS sender test: targets 1–120 fps and Max (one transmission per display callback when encryption is idle). Phase-preserving pacing avoids rounding 24 or 45 fps down to a much lower display divisor. The status shows actual completed send fps, separate from target and phone received fps. No encryption queue builds up. Default stays 3 fps. Color transport is unchanged and not implemented.
+
+V5 adaptive color: optional 8-color (RGB 1 bit/channel) images. Full 64x48 palette pixels are byte-run compressed; if runs fit within 384 bytes they are sent at full resolution. Otherwise the sender averages 2x2 source blocks and packs the resulting 32x24 image at 3 bits/pixel (288 bytes). This is a lossy resolution fallback, not lossless compression of arbitrary video. Monochrome mode remains available. A 3-byte mode/length header raises packet length from 416 to 419 bytes, still fitting inside the unchanged 72x72 grid with the same cell size, markers, error correction, and 800x800 canvas. Refresh both sender and V5 receiver together. Developer pairing remains automatic. Color is enabled by default on the sender. The receiver reports the actual reconstructed dimensions. The timer stays white; animation bands use cyan, magenta, yellow and green.
+
+Fresh checkout: install the HTTPS dependency with `python -m pip install --target python-libs -r requirements.txt`, then run start.cmd. Certificates are generated locally and never committed.

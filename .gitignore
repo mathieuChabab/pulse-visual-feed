@@ -1,0 +1,8 @@
+.private/
+python-libs/
+__pycache__/
+*.pyc
+*.log
+grid-test.ppm
+.env
+.env.*
