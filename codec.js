@@ -46,17 +46,83 @@ function filterRGB(rgb,w,inverse=false){const out=new Uint8Array(rgb.length),str
 function lzPack(input){const out=[],dict=new Map();let i=0;const hash=p=>p+3<input.length?input[p]*16777216+input[p+1]*65536+input[p+2]*256+input[p+3]:-1;function add(p){const h=hash(p);if(h<0)return;let list=dict.get(h);if(!list)dict.set(h,list=[]);list.push(p);if(list.length>24)list.shift()}
 while(i<input.length){const flagAt=out.length;out.push(0);for(let bit=0;bit<8&&i<input.length;bit++){let best=0,offset=0;const list=dict.get(hash(i))||[];for(let k=list.length-1;k>=0;k--){const p=list[k],distance=i-p;if(distance>65535)continue;let n=0;while(n<65538&&i+n<input.length&&input[p+n]===input[i+n])n++;if(n>best){best=n;offset=distance}if(best===input.length-i)break}if(best>=5){out[flagAt]|=1<<bit;const length=best-3;out.push(offset>>8,offset&255,length>>8,length&255);for(let n=0;n<best;n++)add(i++);}else{out.push(input[i]);add(i++)}}}return Uint8Array.from(out)}
 function lzUnpack(input,size){const out=new Uint8Array(size);let i=0,p=0;while(i<input.length&&p<size){const flags=input[i++];for(let bit=0;bit<8&&p<size;bit++){if(flags&(1<<bit)){if(i+4>input.length)throw Error('Truncated compressed pixels');const offset=input[i++]*256+input[i++],n=input[i++]*256+input[i++]+3;if(!offset||offset>p||p+n>size)throw Error('Invalid pixel reference');for(let k=0;k<n;k++){out[p]=out[p-offset];p++}}else{if(i>=input.length)throw Error('Missing pixel');out[p++]=input[i++]}}}if(p!==size||i!==input.length)throw Error('Invalid compressed pixels');return out}
+// Fast color: 32×24 luminance at 3 bits, plus two 4-bit chroma values per 4×4 block.
+const fastWidth = 32, fastHeight = 24, lumaBytes = 288, fastBytes = 338;
+
+function packFastColor(rgba) {
+  const rgb = resizeRGB(rgba, fastWidth, fastHeight);
+  const payload = new Uint8Array(fastBytes);
+  const luminance = new Float32Array(fastWidth * fastHeight);
+  let low = 255, high = 0;
+  for (let i = 0; i < luminance.length; i++) {
+    const y = Math.round(.299 * rgb[3*i] + .587 * rgb[3*i+1] + .114 * rgb[3*i+2]);
+    luminance[i] = y;
+    low = Math.min(low, y);
+    high = Math.max(high, y);
+  }
+  payload[0] = low;
+  payload[1] = high;
+  const range = Math.max(1, high - low);
+  for (let i = 0; i < luminance.length; i++) {
+    const value = Math.round((luminance[i] - low) * 7 / range);
+    const bit = i * 3, byte = 2 + (bit >> 3), shift = 13 - (bit & 7);
+    payload[byte] |= (value << shift) >> 8;
+    if ((bit & 7) > 5) payload[byte + 1] |= (value << shift) & 255;
+  }
+  const quantize = value => Math.max(0, Math.min(15, Math.round(value / 18) + 8));
+  for (let by = 0; by < fastHeight; by += 4) {
+    for (let bx = 0; bx < fastWidth; bx += 4) {
+      let cb = 0, cr = 0;
+      for (let dy = 0; dy < 4; dy++) {
+        for (let dx = 0; dx < 4; dx++) {
+          const i = (by + dy) * fastWidth + bx + dx, y = luminance[i];
+          cb += (rgb[3*i+2] - y) / 1.772;
+          cr += (rgb[3*i] - y) / 1.402;
+        }
+      }
+      payload[2 + lumaBytes + (by / 4) * (fastWidth / 4) + bx / 4] =
+        (quantize(cb / 16) << 4) | quantize(cr / 16);
+    }
+  }
+  return payload;
+}
+
+function unpackFastColor(payload, seq) {
+  if (payload.length !== fastBytes || payload[0] > payload[1]) {
+    throw Error('Invalid fast color frame');
+  }
+  const data = new Uint8ClampedArray(fastWidth * fastHeight * 4);
+  const low = payload[0], range = payload[1] - low;
+  for (let py = 0; py < fastHeight; py++) {
+    for (let px = 0; px < fastWidth; px++) {
+      const i = py * fastWidth + px, bit = i * 3;
+      const byte = 2 + (bit >> 3), shift = 13 - (bit & 7);
+      const value = (((payload[byte] << 8) | payload[byte + 1]) >> shift) & 7;
+      const y = low + value * range / 7;
+      const chroma = payload[2 + lumaBytes + (py >> 2) * (fastWidth / 4) + (px >> 2)];
+      const cb = ((chroma >> 4) - 8) * 18, cr = ((chroma & 15) - 8) * 18;
+      data[4*i] = y + 1.402 * cr;
+      data[4*i+1] = y - .344136 * cb - .714136 * cr;
+      data[4*i+2] = y + 1.772 * cb;
+      data[4*i+3] = 255;
+    }
+  }
+  return {seq, w:fastWidth, h:fastHeight, data, mode:7, bytes:payload.length};
+}
+
 function prepare(rgba,seq,color=false){const plain=new Uint8Array(391);new DataView(plain.buffer).setUint32(0,seq);let mode=0,payload;
-if(color==='rgb'){for(const [w,h] of [[64,48],[32,24],[16,12]]){const rgb=resizeRGB(rgba,w,h),compressed=lzPack(filterRGB(rgb,w));if(compressed.length+2<=384){mode=5;payload=new Uint8Array(compressed.length+2);payload.set([w,h]);payload.set(compressed,2);break}const runs=[w,h];for(let i=0;i<w*h;){let count=1;while(count<255&&i+count<w*h&&rgb[(i+count)*3]===rgb[i*3]&&rgb[(i+count)*3+1]===rgb[i*3+1]&&rgb[(i+count)*3+2]===rgb[i*3+2])count++;runs.push(count,rgb[i*3],rgb[i*3+1],rgb[i*3+2]);i+=count}if(runs.length<=384){mode=3;payload=Uint8Array.from(runs);break}}if(!payload){mode=4;payload=resizeRGB(rgba,12,9)}}
+if(color==='fast'){mode=7;payload=packFastColor(rgba)}
+else if(color==='rgb'){for(const [w,h] of [[64,48],[32,24],[16,12]]){const rgb=resizeRGB(rgba,w,h),compressed=lzPack(filterRGB(rgb,w));if(compressed.length+2<=384){mode=5;payload=new Uint8Array(compressed.length+2);payload.set([w,h]);payload.set(compressed,2);break}const runs=[w,h];for(let i=0;i<w*h;){let count=1;while(count<255&&i+count<w*h&&rgb[(i+count)*3]===rgb[i*3]&&rgb[(i+count)*3+1]===rgb[i*3+1]&&rgb[(i+count)*3+2]===rgb[i*3+2])count++;runs.push(count,rgb[i*3],rgb[i*3+1],rgb[i*3+2]);i+=count}if(runs.length<=384){mode=3;payload=Uint8Array.from(runs);break}}if(!payload){mode=4;payload=resizeRGB(rgba,12,9)}}
 else if(color){const values=new Uint8Array(3072);for(let i=0;i<3072;i++)values[i]=(rgba[i*4]>=128?4:0)|(rgba[i*4+1]>=128?2:0)|(rgba[i*4+2]>=128?1:0);const runs=[];for(let i=0;i<values.length;){let count=1;while(count<255&&i+count<values.length&&values[i+count]===values[i])count++;runs.push(count,values[i]);i+=count}if(runs.length<=384){mode=1;payload=Uint8Array.from(runs)}else{mode=2;payload=new Uint8Array(288);for(let y=0;y<24;y++)for(let x=0;x<32;x++){let r=0,g=0,b=0;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const j=((y*2+dy)*64+x*2+dx)*4;r+=rgba[j];g+=rgba[j+1];b+=rgba[j+2]}const v=(r>=512?4:0)|(g>=512?2:0)|(b>=512?1:0),i=y*32+x;for(let k=0;k<3;k++)payload[(i*3+k)>>3]|=((v>>(2-k))&1)<<(7-(i*3+k)%8)}}}
 else{payload=new Uint8Array(384);for(let i=0;i<3072;i++){const j=i*4;if(rgba[j]*77+rgba[j+1]*150+rgba[j+2]*29>=32768)payload[i>>3]|=1<<(7-i%8)}}plain[4]=mode;new DataView(plain.buffer).setUint16(5,payload.length);plain.set(payload,7);return plain}
-function restore(plain){if(plain.length!==391)throw Error('Invalid image');const mode=plain[4],length=new DataView(plain.buffer,plain.byteOffset,plain.byteLength).getUint16(5),payload=plain.subarray(7,7+length);if(length>384||mode>6)throw Error('Invalid image');if(mode===6){if(length<4||payload[1]<1||payload[1]>32||payload[0]>=payload[1]||payload[2]>1)throw Error('Invalid image part');return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),part:payload[0],total:payload[1],encoding:payload[2],chunk:payload.slice(3),fragment:true}}if(mode>=3){let w=12,h=9,rgb;if(mode===5){w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h))throw Error('Invalid compressed dimensions');rgb=filterRGB(lzUnpack(payload.subarray(2),w*h*3),w,true)}else if(mode===4){if(length!==324)throw Error('Invalid RGB length');rgb=payload}else{w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h)||(length-2)%4)throw Error('Invalid RGB runs');rgb=new Uint8Array(w*h*3);let count=0;for(let i=2;i<length;i+=4){const run=payload[i];if(!run||count+run>w*h)throw Error('Invalid RGB run');for(let j=0;j<run;j++)rgb.set(payload.subarray(i+1,i+4),(count++)*3)}if(count!==w*h)throw Error('Incomplete RGB frame')}const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++)data.set([rgb[i*3],rgb[i*3+1],rgb[i*3+2],255],i*4);return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}const w=mode===2?32:64,h=mode===2?24:48,values=[];if(mode===1){if(length%2)throw Error('Invalid runs');for(let i=0;i<length;i+=2){if(!payload[i]||payload[i+1]>7||values.length+payload[i]>3072)throw Error('Invalid runs');for(let n=0;n<payload[i];n++)values.push(payload[i+1])}if(values.length!==3072)throw Error('Incomplete image')}else if(length!==(mode===0?384:288))throw Error('Invalid image length');const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++){let v;if(mode===0){v=((payload[i>>3]>>(7-i%8))&1)*255;data.set([v,v,v,255],i*4)}else{if(mode===1)v=values[i];else{v=0;for(let k=0;k<3;k++)v=(v<<1)|((payload[(i*3+k)>>3]>>(7-(i*3+k)%8))&1)}data.set([v&4?255:0,v&2?255:0,v&1?255:0,255],i*4)}}return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}
+function restore(plain){if(plain.length!==391)throw Error('Invalid image');const mode=plain[4],length=new DataView(plain.buffer,plain.byteOffset,plain.byteLength).getUint16(5),payload=plain.subarray(7,7+length);if(length>384||mode>7)throw Error('Invalid image');if(mode===7)return unpackFastColor(payload,new DataView(plain.buffer,plain.byteOffset).getUint32(0));if(mode===6){if(length<4||payload[1]<1||payload[1]>32||payload[0]>=payload[1]||payload[2]>1)throw Error('Invalid image part');return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),part:payload[0],total:payload[1],encoding:payload[2],chunk:payload.slice(3),fragment:true}}if(mode>=3){let w=12,h=9,rgb;if(mode===5){w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h))throw Error('Invalid compressed dimensions');rgb=filterRGB(lzUnpack(payload.subarray(2),w*h*3),w,true)}else if(mode===4){if(length!==324)throw Error('Invalid RGB length');rgb=payload}else{w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h)||(length-2)%4)throw Error('Invalid RGB runs');rgb=new Uint8Array(w*h*3);let count=0;for(let i=2;i<length;i+=4){const run=payload[i];if(!run||count+run>w*h)throw Error('Invalid RGB run');for(let j=0;j<run;j++)rgb.set(payload.subarray(i+1,i+4),(count++)*3)}if(count!==w*h)throw Error('Incomplete RGB frame')}const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++)data.set([rgb[i*3],rgb[i*3+1],rgb[i*3+2],255],i*4);return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}const w=mode===2?32:64,h=mode===2?24:48,values=[];if(mode===1){if(length%2)throw Error('Invalid runs');for(let i=0;i<length;i+=2){if(!payload[i]||payload[i+1]>7||values.length+payload[i]>3072)throw Error('Invalid runs');for(let n=0;n<payload[i];n++)values.push(payload[i+1])}if(values.length!==3072)throw Error('Incomplete image')}else if(length!==(mode===0?384:288))throw Error('Invalid image length');const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++){let v;if(mode===0){v=((payload[i>>3]>>(7-i%8))&1)*255;data.set([v,v,v,255],i*4)}else{if(mode===1)v=values[i];else{v=0;for(let k=0;k<3;k++)v=(v<<1)|((payload[(i*3+k)>>3]>>(7-(i*3+k)%8))&1)}data.set([v&4?255:0,v&2?255:0,v&1?255:0,255],i*4)}}return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}
 function preview(rgba,seq,color){return restore(prepare(rgba,seq,color))}
-async function encrypt(rgba,seq,k,color=false){const plain=prepare(rgba,seq,color),iv=crypto.getRandomValues(new Uint8Array(12)),cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:AAD},k,plain)),packet=new Uint8Array(LENGTH);packet.set(iv);packet.set(cipher,12);return packet}
+async function encrypt(rgba,seq,k,color=false){return seal(prepare(rgba,seq,color),k)}
+async function seal(plain,k){const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:AAD},k,plain)),packet=new Uint8Array(LENGTH);packet.set(iv);packet.set(cipher,12);return packet}
 async function decrypt(packet,k){if(packet.length!==LENGTH)throw Error('Incomplete frame');let plain;try{plain=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:packet.slice(0,12),additionalData:AAD},k,packet.slice(12)))}catch{throw Error('Frame unreadable - hold steady')};return restore(plain)}
 function encode(packet){const bits=new Uint8Array(N*N);for(let i=0;i<packet.length;i++){const word=new Uint8Array(13);DATA.forEach((p,b)=>word[p]=(packet[i]>>(7-b))&1);for(const parity of [1,2,4,8])for(let p=1;p<=12;p++)if(p&parity)word[parity]^=word[p];for(let p=1;p<=12;p++)bits[(p-1)*LENGTH+i]=word[p]}return bits}
 function decode(bits){const packet=new Uint8Array(LENGTH);let corrected=0;for(let i=0;i<LENGTH;i++){const word=new Uint8Array(13);let syndrome=0;for(let p=1;p<=12;p++){word[p]=bits[(p-1)*LENGTH+i];if(word[p])syndrome^=p}if(syndrome){if(syndrome>12)throw Error('Grid blurred - hold steady');word[syndrome]^=1;corrected++}DATA.forEach(p=>packet[i]=(packet[i]<<1)|word[p])}return {packet,corrected}}
-function draw(ctx,packet){ctx.canvas.width=ctx.canvas.height=800;ctx.fillStyle='white';ctx.fillRect(0,0,800,800);for(let i=0;i<4;i++){ctx.fillStyle=colors[i];ctx.fillRect(i%2?740:20,i>1?740:20,40,40)}ctx.fillStyle='black';const bits=encode(packet);for(let i=0;i<bits.length;i++)if(bits[i])ctx.fillRect(START+i%N*CELL,START+Math.floor(i/N)*CELL,CELL,CELL)}
+function draw(ctx,packet){if(ctx.canvas.width!==800)ctx.canvas.width=800;if(ctx.canvas.height!==800)ctx.canvas.height=800;ctx.fillStyle='white';ctx.fillRect(0,0,800,800);for(let i=0;i<4;i++){ctx.fillStyle=colors[i];ctx.fillRect(i%2?740:20,i>1?740:20,40,40)}ctx.fillStyle='black';const bits=encode(packet);for(let i=0;i<bits.length;i++)if(bits[i])ctx.fillRect(START+i%N*CELL,START+Math.floor(i/N)*CELL,CELL,CELL)}
 const DEV_KEY='00112233445566778899aabbccddeeff';
 function classify(r,g,b){return r>90&&r>g*1.55&&r>b*1.55?1:g>80&&g>r*1.4&&g>b*1.3?2:b>90&&b>r*1.5&&b>g*1.25?3:r>100&&g>100&&r>b*1.5&&g>b*1.5?4:0}
 function refine(image,points){return points.map((point,index)=>{const label=[1,2,4,3][index],radius=Math.max(10,Math.min(90,Math.sqrt(point.area||30)*2.7+7));let sx=0,sy=0,n=0;for(let y=Math.max(0,Math.floor(point.y-radius));y<Math.min(image.height,point.y+radius);y++)for(let x=Math.max(0,Math.floor(point.x-radius));x<Math.min(image.width,point.x+radius);x++){const j=(y*image.width+x)*4;if(classify(image.data[j],image.data[j+1],image.data[j+2])===label){sx+=x+.5;sy+=y+.5;n++}}if(n<30)throw Error('Corner moved');return {x:sx/n,y:sy/n,area:n/9}})}
@@ -67,5 +133,9 @@ function read(image,tracker){const corners=markers(image,tracker?.corners);if(tr
  const shade=(x,y)=>{const p=map((x-40)/720,(y-40)/720),ix=Math.round(p.x),iy=Math.round(p.y);if(ix<0||iy<0||ix>=image.width||iy>=image.height)throw Error('Grid outside camera view');const j=(iy*image.width+ix)*4;return(image.data[j]+image.data[j+1]+image.data[j+2])/3};let white=0;for(const [x,y]of [[90,68],[400,68],[710,68],[68,400],[732,400]])white+=shade(x,y)/5;for(let i=0;i<bits.length;i++){const x=START+(i%N+.5)*CELL,y=START+(Math.floor(i/N)+.5)*CELL;let v=0;for(const d of [-1,0,1])v+=shade(x+d,y);bits[i]=v/3<white*.52?1:0}const result=decode(bits);result.corners=corners;return result}
 async function packets(rgba,seq,k,color){if(color!=='rgb'||preview(rgba,seq,color).w===64)return [await encrypt(rgba,seq,k,color)];const raw=resizeRGB(rgba,64,48),compressed=lzPack(filterRGB(raw,64)),encoded=compressed.length<raw.length,bytes=encoded?compressed:raw,total=Math.ceil(bytes.length/381),output=[];for(let part=0;part<total;part++){const chunk=bytes.subarray(part*381,(part+1)*381),plain=new Uint8Array(391);new DataView(plain.buffer).setUint32(0,seq);plain[4]=6;new DataView(plain.buffer).setUint16(5,chunk.length+3);plain.set([part,total,encoded?1:0],7);plain.set(chunk,10);const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:AAD},k,plain)),packet=new Uint8Array(LENGTH);packet.set(iv);packet.set(cipher,12);output.push(packet)}return output}
 function assemble(state,f){if(!f.fragment){state.seq=null;state.parts=null;return f}if(state.seq!==f.seq||state.total!==f.total||state.encoding!==f.encoding){state.seq=f.seq;state.total=f.total;state.encoding=f.encoding;state.parts=Array(f.total).fill(null)}state.parts[f.part]=f.chunk;state.received=state.parts.filter(Boolean).length;if(state.received!==f.total)return null;const length=state.parts.reduce((n,p)=>n+p.length,0);if(length>10000)throw Error('Image too large');const joined=new Uint8Array(length);let pos=0;for(const p of state.parts){joined.set(p,pos);pos+=p.length}const rgb=f.encoding?filterRGB(lzUnpack(joined,9216),64,true):joined;if(rgb.length!==9216)throw Error('Invalid full resolution image');const data=new Uint8ClampedArray(12288);for(let i=0;i<3072;i++)data.set([rgb[i*3],rgb[i*3+1],rgb[i*3+2],255],i*4);return {seq:f.seq,w:64,h:48,data,mode:6,bytes:length}}
-root.PulseCodec.grid={packets,assemble,preview,DEV_KEY,randomKey,key,encrypt,decrypt,encode,decode,draw,read};
+async function singleFrame(rgba,seq,k,color) {
+  const plain = prepare(rgba,seq,color);
+  return {packet:await seal(plain,k), image:restore(plain)};
+}
+root.PulseCodec.grid={singleFrame,packets,assemble,preview,DEV_KEY,randomKey,key,encrypt,decrypt,encode,decode,draw,read};
 })(typeof globalThis!=='undefined'?globalThis:this);

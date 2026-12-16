@@ -11,4 +11,27 @@ for(const detailed of [false,true]){const rgb=new Uint8ClampedArray(3072*4);for(
 for(const detailed of [false,true]){const rgb=new Uint8ClampedArray(12288);for(let i=0;i<3072;i++)rgb.set(detailed?[(i*23)%256,(i*43)%256,(i*71)%256,255]:[37,145,219,255],i*4);const expected=g.preview(rgb,88,'rgb'),packetRGB=await g.encrypt(rgb,88,key,'rgb');g.draw(ctx,packetRGB);const result=await g.decrypt(g.read({data:bytes,width:800,height:800}).packet,key);assert.deepEqual(result.data,expected.data);assert.equal(result.w,64);if(!detailed)assert.deepEqual(result.data,rgb);assert(result.bytes<=384);console.log('PASS full RGB optical round-trip',result.w+'x'+result.h,result.bytes,'bytes')}
 const gradient=new Uint8ClampedArray(12288);for(let y=0;y<48;y++)for(let x=0;x<64;x++)gradient.set([Math.round(x*255/63),Math.round(y*255/47),Math.round((Math.sin(x*.08)+1)*127.5),255],(y*64+x)*4);const predicted=g.preview(gradient,99,'rgb');assert.equal(predicted.w,64);assert.deepEqual(predicted.data,gradient);const encryptedGradient=await g.encrypt(gradient,99,key,'rgb');g.draw(ctx,encryptedGradient);assert.deepEqual((await g.decrypt(g.read({data:bytes,width:800,height:800}).packet,key)).data,gradient);console.log('PASS full 64x48 RGB gradient preserved exactly in',predicted.bytes,'bytes');const noisy=crypto.getRandomValues(new Uint8Array(12288));for(let i=3;i<noisy.length;i+=4)noisy[i]=255;const fallback=g.preview(noisy,100,'rgb');assert(fallback.bytes<=384);assert.equal(fallback.w,12);console.log('PASS incompressible input safely falls back to',fallback.w+'x'+fallback.h);
 const fullParts=await g.packets(noisy,1234,key,'rgb');assert(fullParts.length>1);const state={};let full;for(const part of fullParts){full=g.assemble(state,await g.decrypt(part,key))}assert(full);assert.equal(full.w,64);assert.deepEqual(full.data,new Uint8ClampedArray(noisy));const incomplete={};assert.equal(g.assemble(incomplete,await g.decrypt(fullParts[0],key)),null);console.log('PASS full-resolution RGB multipart reconstruction:',fullParts.length,'grids; incomplete images held');
+
+const swatches = new Uint8ClampedArray(64 * 48 * 4);
+for (let i = 0; i < 64 * 48; i++) {
+  const x = i % 64;
+  swatches.set(x < 32 ? [220,60,30,255] : [25,75,210,255], i * 4);
+}
+const fastAssembly = {};
+// Skip sequence 201 entirely, as if the camera missed it.
+for (const [seq, input] of [[200,noisy],[202,swatches]]) {
+  const {packet:fastPacket,image} = await g.singleFrame(input,seq,key,'fast');
+  assert.equal(image.bytes,338);
+  g.draw(ctx,fastPacket);
+  const frame = g.assemble(fastAssembly,await g.decrypt(g.read({data:bytes,width:800,height:800}).packet,key));
+  assert.equal(frame.seq,seq);
+  assert.equal(frame.w,32);
+  assert.equal(frame.h,24);
+  assert.deepEqual(frame.data,image.data);
+  if (seq === 202) {
+    assert(frame.data[0] > frame.data[2] + 100, 'red swatch retains its hue');
+    assert(frame.data[31*4+2] > frame.data[31*4] + 100, 'blue swatch retains its hue');
+  }
+}
+console.log('PASS fast color uses one grid per 32×24 image and recovers immediately after a dropped grid');
 })().catch(e=>{console.error(e);process.exitCode=1});

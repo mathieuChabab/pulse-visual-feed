@@ -1,12 +1,13 @@
  'use strict';
 const $=id=>document.getElementById(id),small=document.createElement('canvas'),ctx=small.getContext('2d',{willReadFrequently:true}),display=$('qr').getContext('2d');
 small.width=64;small.height=48;
-let encrypting=false,keyPromise=null,nextSend=0,sentTimes=[],packetQueue=[],queuedImage=null,queuedTotal=0;
+let encrypting=false,keyPromise=null,nextSend=0,sentTimes=[],packetQueue=[],queuedImage=null,queuedTotal=0,sourceRevision=0;
 let stream=null,seq=0,running=true,last=0,origin=performance.now();
-function stop(){packetQueue=[];stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('camera').textContent='Use webcam';$('sourceKind').textContent='Test scene'}
-$('camera').onclick=async()=>{if(stream){stop();return}let incoming;try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Open http://localhost:8080/sender.html on the desktop to allow camera access');$('camera').disabled=true;$('camera').textContent='Opening camera...';incoming=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}},audio:false});$('video').srcObject=incoming;await $('video').play();stream=incoming;$('colorMode').value='rgb';$('camera').textContent='Stop webcam';$('sourceKind').textContent='Webcam - full RGB';$('sceneHelp').textContent='Live webcam is being transmitted. Both previews show the camera: the transmitted preview shows the detail that actually fits. Choose a test scene to switch back.'}catch(e){incoming?.getTracks().forEach(t=>t.stop());stop();$('sceneHelp').textContent='Webcam: '+e.message}finally{$('camera').disabled=false}};
+function resetTransfer(){packetQueue=[];sourceRevision++}
+function stop(){resetTransfer();stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('camera').textContent='Use webcam';$('sourceKind').textContent='Test scene'}
+$('camera').onclick=async()=>{if(stream){stop();return}let incoming;try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Open http://localhost:8080/sender.html on the desktop to allow camera access');$('camera').disabled=true;$('camera').textContent='Opening camera...';incoming=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}},audio:false});$('video').srcObject=incoming;await $('video').play();stream=incoming;resetTransfer();$('camera').textContent='Stop webcam';$('sourceKind').textContent='Webcam';$('sceneHelp').textContent='Live webcam is being transmitted. Both previews show the camera: the transmitted preview shows the detail that actually fits. Choose a test scene to switch back.'}catch(e){incoming?.getTracks().forEach(t=>t.stop());stop();$('sceneHelp').textContent='Webcam: '+e.message}finally{$('camera').disabled=false}};
 $('test').onclick=()=>{stop();$('scene').value='timer';updateSceneHelp()};
-$('scene').onchange=()=>{stop();updateSceneHelp()};$('colorMode').onchange=()=>{packetQueue=[]};
+$('scene').onchange=()=>{stop();updateSceneHelp()};$('colorMode').onchange=resetTransfer;
 function updateSceneHelp(){$('sceneHelp').textContent=$('scene').value==='timer'?'Timer: minutes:seconds.tenths above the frame number. Photograph both screens together to compare delay.':'The live animation is sent as encrypted pixel-grid frames. Choose another scene here, even in full screen.'}
 $('pause').onclick=()=>{running=!running;$('pause').textContent=running?'Pause':'Resume'};$('full').onclick=()=>{$('transmitter').requestFullscreen().catch(e=>$('status').textContent=e.message)};
 // A pixel font keeps the timer legible after 64 x 48 monochrome sampling.
@@ -25,7 +26,58 @@ for(let y=0;y<48;y++)for(let x=0;x<64;x++){if(mode==='gradient'){ctx.fillStyle=`
 }
 function source(t){if(stream&&$('video').readyState>=2)ctx.drawImage($('video'),0,0,64,48);else if(($('scene')?.value||'timer')!=='timer')animation($('scene').value,Math.max(0,t-origin));else{const elapsed=Math.floor(Math.max(0,t-origin)/100),minutes=String(Math.floor(elapsed/600)%100).padStart(2,'0'),seconds=String(Math.floor(elapsed/10)%60).padStart(2,'0');ctx.fillStyle='black';ctx.fillRect(0,0,64,48);text(minutes+':'+seconds+'.'+elapsed%10,5,7);text(String(seq).padStart(5,'0').slice(-5),13,29)}const preview=$('preview');if(preview.width!==64||preview.height!==48){preview.width=64;preview.height=48}preview.getContext('2d').drawImage(small,0,0)}
 
-async function transmit(){if(encrypting)return;encrypting=true;try{const color=$('colorMode')?.value==='rgb'?'rgb':$('colorMode')?.value==='color';if(!packetQueue.length){const rgba=ctx.getImageData(0,0,64,48).data.slice(),frameSeq=seq,k=await keyPromise;packetQueue=await PulseCodec.grid.packets(rgba,frameSeq,k,color);queuedTotal=packetQueue.length;queuedImage=color==='rgb'?{w:64,h:48,data:rgba}:PulseCodec.grid.preview(rgba,frameSeq,color);queuedImage.seq=frameSeq}const frameSeq=queuedImage.seq,part=queuedTotal-packetQueue.length+1;PulseCodec.grid.draw(display,packetQueue.shift());const sent=queuedImage,sentCanvas=$('sentPreview');if(sentCanvas.width!==sent.w||sentCanvas.height!==sent.h){sentCanvas.width=sent.w;sentCanvas.height=sent.h}sentCanvas.getContext('2d').putImageData(new ImageData(sent.data,sent.w,sent.h),0,0);const now=performance.now();sentTimes.push(now);sentTimes=sentTimes.filter(t=>t>=now-3000);const actual=sentTimes.length>1?(sentTimes.length-1)*1000/Math.max(1,now-sentTimes[0]):0,target=Number($('rate').value)?$('rate').value+' fps target':'Max display rate';$('sentRate').textContent=target;$('status').textContent=`Grid frame ${frameSeq} | ${target} | ${sentTimes.length>1&&now-sentTimes[0]>=500?actual.toFixed(1):"measuring"} actual send fps | ${sent.w}x${sent.h} ${color==='rgb'?"full RGB":color?"8 colors":"mono"} | part ${part}/${queuedTotal} | developer mode`;}catch(e){$('status').textContent=e.message}finally{encrypting=false}}
+async function transmit() {
+  if (encrypting) return;
+  encrypting = true;
+  const revision = sourceRevision;
+  try {
+    const mode = $('colorMode').value;
+    if (!packetQueue.length) {
+      const rgba = ctx.getImageData(0,0,64,48).data;
+      const frameSeq = seq, key = await keyPromise;
+      let packets, image;
+      if (mode === 'rgb') {
+        packets = await PulseCodec.grid.packets(rgba,frameSeq,key,'rgb');
+        image = {seq:frameSeq,w:64,h:48,data:rgba};
+      } else {
+        const color = mode === 'fast' ? 'fast' : mode === 'color';
+        const frame = await PulseCodec.grid.singleFrame(rgba,frameSeq,key,color);
+        packets = [frame.packet];
+        image = frame.image;
+      }
+      if (revision !== sourceRevision) return;
+      packetQueue = packets;
+      queuedTotal = packets.length;
+      queuedImage = image;
+    }
+    const part = queuedTotal - packetQueue.length + 1;
+    PulseCodec.grid.draw(display,packetQueue.shift());
+
+    const sent = queuedImage;
+    if (part === 1) {
+      const canvas = $('sentPreview');
+      if (canvas.width !== sent.w || canvas.height !== sent.h) {
+        canvas.width = sent.w;
+        canvas.height = sent.h;
+      }
+      canvas.getContext('2d').putImageData(new ImageData(sent.data,sent.w,sent.h),0,0);
+    }
+    const now = performance.now();
+    sentTimes.push(now);
+    sentTimes = sentTimes.filter(t => t >= now - 3000);
+    const span = now - sentTimes[0];
+    const fps = span >= 500 ? ((sentTimes.length - 1) * 1000 / span).toFixed(1) : 'measuring';
+    const target = Number($('rate').value) ? $('rate').value + ' fps target' : 'Max display rate';
+    const label = {fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
+    const parts = queuedTotal > 1 ? ` | part ${part}/${queuedTotal}` : '';
+    $('sentRate').textContent = target;
+    $('status').textContent = `Frame ${sent.seq} | ${fps} actual grid fps | ${sent.w}×${sent.h} ${label}${parts}`;
+  } catch(e) {
+    $('status').textContent = e.message;
+  } finally {
+    encrypting = false;
+  }
+}
 keyPromise=PulseCodec.grid.key(PulseCodec.grid.DEV_KEY);
 $('rate').onchange=()=>{nextSend=0;sentTimes=[]};
 function tick(t){try{const rate=Number($('rate').value),period=rate>0?1000/rate:0,due=running&&!encrypting&&t+.01>=nextSend;if(due)seq++;source(t);if(due){nextSend=period?(nextSend===0?t+period:Math.max(nextSend+period,t)):t;transmit()}}catch(e){$('status').textContent='Rendering error: '+e.message}finally{requestAnimationFrame(tick)}}window.addEventListener('pagehide',stop);requestAnimationFrame(tick);
