@@ -36,8 +36,9 @@ async function transmit() {
       const rgba = ctx.getImageData(0,0,64,48).data;
       const frameSeq = seq, key = await keyPromise;
       let packets, image;
-      if (mode === 'paired') {
+      if (mode === 'paired' || mode === 'gray4') {
         ({packets,image} = await PulseCodec.grid.pairedFrame(rgba,frameSeq,key));
+        if (mode === 'gray4') packets = [packets];
       } else if (mode === 'rgb') {
         packets = await PulseCodec.grid.packets(rgba,frameSeq,key,'rgb');
         image = {seq:frameSeq,w:64,h:48,data:rgba};
@@ -70,7 +71,7 @@ async function transmit() {
     const span = now - sentTimes[0];
     const fps = span >= 500 ? ((sentTimes.length - 1) * 1000 / span).toFixed(1) : 'measuring';
     const target = Number($('rate').value) ? $('rate').value + ' fps target' : 'Max display rate';
-    const label = {paired:'two-grid color',light:'light color',vivid:'balanced color',detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
+    const label = {gray4:'four-level color',paired:'two-grid color',light:'light color',vivid:'balanced color',detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
     const parts = queuedTotal > 1 ? ` | part ${part}/${queuedTotal}` : '';
     $('sentRate').textContent = target;
     $('status').textContent = `Frame ${sent.seq} | ${fps} actual grid fps | ${sent.w}×${sent.h} ${label}${parts}`;

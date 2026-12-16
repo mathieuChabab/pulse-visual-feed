@@ -93,4 +93,27 @@ assert.equal(combined.w,48);
 assert.equal(combined.h,40);
 assert.deepEqual(combined.data,nextPair.image.data);
 console.log('PASS two optical grids reconstruct 48×40 and never mix halves from different images');
+
+g.draw(ctx,paired.packets);
+const oneGrid = await g.readFrame(g.read({data:bytes,width:800,height:800}),key,{});
+assert.equal(oneGrid.w,48);
+assert.equal(oneGrid.h,40);
+assert.deepEqual(oneGrid.data,paired.image.data);
+
+const cameraLike = new Uint8ClampedArray(bytes.length);
+cameraLike.fill(255);
+for (let y=0;y<800;y++) for (let x=0;x<800;x++) {
+  const a=.85-x*.00008,b=.025,c=x-25,d=.015-y*.00008,e=.82,f=y-20;
+  const det=a*e-b*d,sx=Math.round((c*e-b*f)/det),sy=Math.round((a*f-c*d)/det);
+  if (sx<0||sy<0||sx>=800||sy>=800) continue;
+  const dest=(y*800+x)*4, src=(sy*800+sx)*4;
+  for (let rgb=0;rgb<3;rgb++) {
+    cameraLike[dest+rgb] = 22 + (205-y/10) * (bytes[src+rgb]/255) ** 1.35;
+  }
+}
+const calibrated = await g.readFrame(g.read({data:cameraLike,width:800,height:800}),key,{});
+assert.deepEqual(calibrated.data,paired.image.data);
+g.draw(ctx,[paired.packets[0],nextPair.packets[1]]);
+await assert.rejects(() => g.readFrame(g.read({data:bytes,width:800,height:800}),key,{}),/Image changed/);
+console.log('PASS 48×40 in one four-level grid with simulated angle, nonlinear exposure and uneven lighting');
 })().catch(e=>{console.error(e);process.exitCode=1});

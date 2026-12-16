@@ -154,15 +154,124 @@ async function seal(plain,k){const iv=crypto.getRandomValues(new Uint8Array(12))
 async function decrypt(packet,k){if(packet.length!==LENGTH)throw Error('Incomplete frame');let plain;try{plain=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:packet.slice(0,12),additionalData:AAD},k,packet.slice(12)))}catch{throw Error('Frame unreadable - hold steady')};return restore(plain)}
 function encode(packet){const bits=new Uint8Array(N*N);for(let i=0;i<packet.length;i++){const word=new Uint8Array(13);DATA.forEach((p,b)=>word[p]=(packet[i]>>(7-b))&1);for(const parity of [1,2,4,8])for(let p=1;p<=12;p++)if(p&parity)word[parity]^=word[p];for(let p=1;p<=12;p++)bits[(p-1)*LENGTH+i]=word[p]}return bits}
 function decode(bits){const packet=new Uint8Array(LENGTH);let corrected=0;for(let i=0;i<LENGTH;i++){const word=new Uint8Array(13);let syndrome=0;for(let p=1;p<=12;p++){word[p]=bits[(p-1)*LENGTH+i];if(word[p])syndrome^=p}if(syndrome){if(syndrome>12)throw Error('Grid blurred - hold steady');word[syndrome]^=1;corrected++}DATA.forEach(p=>packet[i]=(packet[i]<<1)|word[p])}return {packet,corrected}}
-function draw(ctx,packet){if(ctx.canvas.width!==800)ctx.canvas.width=800;if(ctx.canvas.height!==800)ctx.canvas.height=800;ctx.fillStyle='white';ctx.fillRect(0,0,800,800);for(let i=0;i<4;i++){ctx.fillStyle=colors[i];ctx.fillRect(i%2?740:20,i>1?740:20,40,40)}ctx.fillStyle='black';const bits=encode(packet);for(let i=0;i<bits.length;i++)if(bits[i])ctx.fillRect(START+i%N*CELL,START+Math.floor(i/N)*CELL,CELL,CELL)}
+// Gray ordering makes adjacent brightness errors flip only one of the two bits.
+const graySymbols = [0, 1, 3, 2];
+const grayPaint = ['black', '#555555', '#aaaaaa', 'white'];
+const swatchX = [310, 370, 430, 490];
+const swatchY = [45, 755];
+
+function draw(ctx, packet) {
+  if (ctx.canvas.width !== 800) ctx.canvas.width = 800;
+  if (ctx.canvas.height !== 800) ctx.canvas.height = 800;
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, 800, 800);
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = colors[i];
+    ctx.fillRect(i % 2 ? 740 : 20, i > 1 ? 740 : 20, 40, 40);
+  }
+  if (Array.isArray(packet)) {
+    const [upper, lower] = packet.map(encode);
+    const levels = new Uint8Array(N * N);
+    for (let i = 0; i < levels.length; i++) {
+      levels[i] = graySymbols[(upper[i] << 1) | lower[i]];
+    }
+    for (let level = 0; level < 3; level++) {
+      ctx.fillStyle = grayPaint[level];
+      for (const y of swatchY) ctx.fillRect(swatchX[level] - 20, y - 16, 40, 32);
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; ) {
+          if (levels[y * N + x] !== level) { x++; continue; }
+          const start = x++;
+          while (x < N && levels[y * N + x] === level) x++;
+          ctx.fillRect(START + start * CELL, START + y * CELL, (x - start) * CELL, CELL);
+        }
+      }
+    }
+    // Outline the white swatch so the reference is visible on the white border.
+    ctx.fillStyle = 'black';
+    for (const y of swatchY) ctx.fillRect(swatchX[3] - 20, y - 16, 40, 32);
+    ctx.fillStyle = 'white';
+    for (const y of swatchY) ctx.fillRect(swatchX[3] - 18, y - 14, 36, 28);
+    return;
+  }
+  ctx.fillStyle = 'black';
+  const bits = encode(packet);
+  for (let i = 0; i < bits.length; i++) {
+    if (bits[i]) ctx.fillRect(START + i % N * CELL, START + Math.floor(i / N) * CELL, CELL, CELL);
+  }
+}
 const DEV_KEY='00112233445566778899aabbccddeeff';
 function classify(r,g,b){return r>90&&r>g*1.55&&r>b*1.55?1:g>80&&g>r*1.4&&g>b*1.3?2:b>90&&b>r*1.5&&b>g*1.25?3:r>100&&g>100&&r>b*1.5&&g>b*1.5?4:0}
 function refine(image,points){return points.map((point,index)=>{const label=[1,2,4,3][index],radius=Math.max(10,Math.min(90,Math.sqrt(point.area||30)*2.7+7));let sx=0,sy=0,n=0;for(let y=Math.max(0,Math.floor(point.y-radius));y<Math.min(image.height,point.y+radius);y++)for(let x=Math.max(0,Math.floor(point.x-radius));x<Math.min(image.width,point.x+radius);x++){const j=(y*image.width+x)*4;if(classify(image.data[j],image.data[j+1],image.data[j+2])===label){sx+=x+.5;sy+=y+.5;n++}}if(n<30)throw Error('Corner moved');return {x:sx/n,y:sy/n,area:n/9}})}
 function markers(image,prior){if(prior){try{return refine(image,prior)}catch{}}const step=3,w=Math.floor(image.width/step),h=Math.floor(image.height/step),labels=new Uint8Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const j=((y*step+1)*image.width+x*step+1)*4,r=image.data[j],g=image.data[j+1],b=image.data[j+2];labels[y*w+x]=classify(r,g,b)}
  const best=Array(4).fill(null),visited=new Uint8Array(labels.length),queue=new Int32Array(labels.length);for(let i=0;i<labels.length;i++){const label=labels[i];if(!label||visited[i])continue;let head=0,tail=1,sumX=0,sumY=0,minX=w,maxX=0,minY=h,maxY=0;queue[0]=i;visited[i]=1;while(head<tail){const p=queue[head++],x=p%w,y=Math.floor(p/w);sumX+=x;sumY+=y;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);for(const q of [x>0?p-1:-1,x+1<w?p+1:-1,y>0?p-w:-1,y+1<h?p+w:-1])if(q>=0&&!visited[q]&&labels[q]===label){visited[q]=1;queue[tail++]=q}}const bw=maxX-minX+1,bh=maxY-minY+1;if(tail>=9&&bw/bh>.45&&bw/bh<2.2&&tail/(bw*bh)>.55&&(!best[label-1]||tail>best[label-1].area))best[label-1]={x:sumX/tail*step+1.5,y:sumY/tail*step+1.5,area:tail}}
  if(best.some(p=>!p))throw Error('Fit all four colored corners in view');return refine(image,[best[0],best[1],best[3],best[2]])}
-function read(image,tracker){const corners=markers(image,tracker?.corners);if(tracker)tracker.corners=corners;const map=root.PulseCodec.project(corners),bits=new Uint8Array(N*N);const points=[map(0,0),map(1,0),map(1,1),map(0,1)];let area=0;for(let i=0;i<4;i++)area+=points[i].x*points[(i+1)%4].y-points[i].y*points[(i+1)%4].x;if(area<20000)throw Error('Move closer and keep the full grid visible');
- const shade=(x,y)=>{const p=map((x-40)/720,(y-40)/720),ix=Math.round(p.x),iy=Math.round(p.y);if(ix<0||iy<0||ix>=image.width||iy>=image.height)throw Error('Grid outside camera view');const j=(iy*image.width+ix)*4;return(image.data[j]+image.data[j+1]+image.data[j+2])/3};let white=0;for(const [x,y]of [[90,68],[400,68],[710,68],[68,400],[732,400]])white+=shade(x,y)/5;for(let i=0;i<bits.length;i++){const x=START+(i%N+.5)*CELL,y=START+(Math.floor(i/N)+.5)*CELL;let v=0;for(const d of [-1,0,1])v+=shade(x+d,y);bits[i]=v/3<white*.52?1:0}const result=decode(bits);result.corners=corners;return result}
+function read(image, tracker) {
+  const corners = markers(image, tracker?.corners);
+  if (tracker) tracker.corners = corners;
+  const map = root.PulseCodec.project(corners);
+  let area = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = corners[i], b = corners[(i + 1) % 4];
+    area += a.x * b.y - a.y * b.x;
+  }
+  if (area < 20000) throw Error('Move closer and keep the full grid visible');
+
+  function shade(x, y) {
+    const p = map((x - 40) / 720, (y - 40) / 720);
+    const ix = Math.round(p.x), iy = Math.round(p.y);
+    if (ix < 0 || iy < 0 || ix >= image.width || iy >= image.height) {
+      throw Error('Grid outside camera view');
+    }
+    const j = (iy * image.width + ix) * 4;
+    return (image.data[j] + image.data[j + 1] + image.data[j + 2]) / 3;
+  }
+
+  const rails = swatchY.map(y => swatchX.map(x =>
+    (shade(x,y) + shade(x-8,y) + shade(x+8,y) + shade(x,y-8) + shade(x,y+8)) / 5));
+  const validRail = rail => rail.slice(1).every((value, i) => value - rail[i] >= 12);
+  const calibrated = rails.filter(validRail);
+  const fourLevels = calibrated.length > 0;
+  const upper = new Uint8Array(N * N);
+  const lower = fourLevels ? new Uint8Array(N * N) : null;
+  let white = 0;
+  if (!fourLevels) {
+    for (const [x,y] of [[90,68],[400,68],[710,68],[68,400],[732,400]]) white += shade(x,y) / 5;
+  }
+  const top = calibrated[0], bottom = calibrated[1] ?? top;
+  for (let row = 0; row < N; row++) {
+    const y = START + (row + .5) * CELL;
+    const fraction = (y - swatchY[0]) / (swatchY[1] - swatchY[0]);
+    const thresholds = fourLevels ? top.slice(0,3).map((v, i) =>
+      ((v + top[i+1]) * (1 - fraction) + (bottom[i] + bottom[i+1]) * fraction) / 2) : null;
+    for (let col = 0; col < N; col++) {
+      const x = START + (col + .5) * CELL, i = row * N + col;
+      const value = (shade(x-1,y) + shade(x,y) + shade(x+1,y)) / 3;
+      if (thresholds) {
+        const level = value < thresholds[0] ? 0 : value < thresholds[1] ? 1 : value < thresholds[2] ? 2 : 3;
+        const symbol = graySymbols[level];
+        upper[i] = symbol >> 1;
+        lower[i] = symbol & 1;
+      } else {
+        upper[i] = value < white * .52 ? 1 : 0;
+      }
+    }
+  }
+  const first = decode(upper);
+  if (!lower) return {...first, corners};
+  const second = decode(lower);
+  return {packets:[first.packet, second.packet], corrected:first.corrected + second.corrected, corners};
+}
+
+async function readFrame(result, key, state) {
+  if (!result.packets) return assemble(state, await decrypt(result.packet, key));
+  const [upper, lower] = await Promise.all(result.packets.map(packet => decrypt(packet, key)));
+  if (upper.encoding !== 2 || lower.encoding !== 2 || upper.part !== 0 || lower.part !== 1 || upper.seq !== lower.seq) {
+    throw Error('Image changed during camera capture');
+  }
+  return joinPairedFrame([upper.chunk, lower.chunk], upper.seq);
+}
+
 async function packets(rgba,seq,k,color){if(color!=='rgb'||preview(rgba,seq,color).w===64)return [await encrypt(rgba,seq,k,color)];const raw=resizeRGB(rgba,64,48),compressed=lzPack(filterRGB(raw,64)),encoded=compressed.length<raw.length,bytes=encoded?compressed:raw,total=Math.ceil(bytes.length/381),output=[];for(let part=0;part<total;part++){const chunk=bytes.subarray(part*381,(part+1)*381),plain=new Uint8Array(391);new DataView(plain.buffer).setUint32(0,seq);plain[4]=6;new DataView(plain.buffer).setUint16(5,chunk.length+3);plain.set([part,total,encoded?1:0],7);plain.set(chunk,10);const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:AAD},k,plain)),packet=new Uint8Array(LENGTH);packet.set(iv);packet.set(cipher,12);output.push(packet)}return output}
 async function pairedFrame(rgba, seq, key) {
   const width = 48, halfHeight = 20, pixelsPerHalf = width * halfHeight;
@@ -196,5 +305,5 @@ async function singleFrame(rgba,seq,k,color) {
   const plain = prepare(rgba,seq,color);
   return {packet:await seal(plain,k), image:restore(plain)};
 }
-root.PulseCodec.grid={pairedFrame,singleFrame,packets,assemble,preview,DEV_KEY,randomKey,key,encrypt,decrypt,encode,decode,draw,read};
+root.PulseCodec.grid={readFrame,pairedFrame,singleFrame,packets,assemble,preview,DEV_KEY,randomKey,key,encrypt,decrypt,encode,decode,draw,read};
 })(typeof globalThis!=='undefined'?globalThis:this);
