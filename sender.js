@@ -27,7 +27,7 @@ for(let y=0;y<48;y++)for(let x=0;x<64;x++){if(mode==='gradient'){ctx.fillStyle=`
 function source(t){
   const video = $('video');
   const webcam = stream && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0;
-  const square = webcam && $('colorMode').value === 'square';
+  const square = webcam && ['square','fineColor'].includes($('colorMode').value);
   const width = square ? 48 : 64;
   if (small.width !== width) small.width = width;
   if (square) {
@@ -46,8 +46,8 @@ async function transmit() {
       const rgba = ctx.getImageData(0,0,sourceWidth,48).data;
       const frameSeq = seq, key = await keyPromise;
       let packets, image;
-      if (mode === 'paired' || mode === 'gray4' || mode === 'square') {
-        ({packets,image} = await PulseCodec.grid.pairedFrame(rgba,frameSeq,key,mode === 'square',sourceWidth));
+      if (mode === 'paired' || mode === 'gray4' || mode === 'square' || mode === 'fineColor') {
+        ({packets,image} = await PulseCodec.grid.pairedFrame(rgba,frameSeq,key,mode === 'square' || mode === 'fineColor',sourceWidth,mode === 'fineColor'));
         if (mode !== 'paired') packets = [packets];
       } else if (mode === 'rgb') {
         packets = await PulseCodec.grid.packets(rgba,frameSeq,key,'rgb');
@@ -82,7 +82,7 @@ async function transmit() {
     const span = now - sentTimes[0];
     const fps = span >= 500 ? ((sentTimes.length - 1) * 1000 / span).toFixed(1) : 'measuring';
     const target = Number($('rate').value) ? $('rate').value + ' fps target' : 'Max display rate';
-    const label = {square:'square color',gray4:'four-level color',paired:'two-grid color',light:'light color',vivid:'balanced color',detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
+    const label = {fineColor:'richer square color',square:'square color',gray4:'four-level color',paired:'two-grid color',light:'light color',vivid:'balanced color',detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
     const parts = queuedTotal > 1 ? ` | part ${part}/${queuedTotal}` : '';
     $('sentRate').textContent = target;
     $('status').textContent = `Frame ${sent.seq} | ${fps} actual grid fps | ${sent.w}×${sent.h} ${label}${parts}`;

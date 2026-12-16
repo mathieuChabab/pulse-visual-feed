@@ -133,4 +133,18 @@ for (let i = 0; i < decodedSquare.data.length; i += 4) {
   assert(decodedSquare.data[i+1] > decodedSquare.data[i] + 100);
 }
 console.log('PASS one four-level grid carries a center-cropped 48×48 square');
+const stripes = new Uint8ClampedArray(48*48*4);
+for (let i=0;i<48*48;i++) {
+  stripes.set(i%48%8<4?[220,55,30,255]:[30,75,215,255],i*4);
+}
+const richer = await g.pairedFrame(stripes,210,key,true,48,true);
+assert.equal(richer.image.bytes,752);
+g.draw(ctx,richer.packets);
+const richerDecoded = await g.readFrame(g.read({data:bytes,width:800,height:800}),key,{});
+assert.equal(richerDecoded.w,48);
+assert.equal(richerDecoded.h,48);
+assert.deepEqual(richerDecoded.data,richer.image.data);
+assert(richerDecoded.data[0] > richerDecoded.data[2] + 100);
+assert(richerDecoded.data[4*4+2] > richerDecoded.data[4*4] + 100);
+console.log('PASS one calibrated grid carries 48×48 with distinct 4-pixel color bands');
 })().catch(e=>{console.error(e);process.exitCode=1});
