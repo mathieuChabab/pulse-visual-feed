@@ -47,4 +47,14 @@ const detail = await g.decrypt(g.read({data:bytes,width:800,height:800}).packet,
 assert.equal(detail.data[3*4],106);
 assert.equal(detail.data[4*4],112);
 console.log('PASS fast color preserves a subtle edge alongside full black and white in one grid');
+const higher = await g.singleFrame(swatches,204,key,'detail');
+assert.equal(higher.image.bytes,383);
+g.draw(ctx,higher.packet);
+const higherDecoded = await g.decrypt(g.read({data:bytes,width:800,height:800}).packet,key);
+assert.equal(higherDecoded.w,36);
+assert.equal(higherDecoded.h,27);
+assert.deepEqual(higherDecoded.data,higher.image.data);
+assert(higherDecoded.data[0] > higherDecoded.data[2] + 100);
+assert(higherDecoded.data[35*4+2] > higherDecoded.data[35*4] + 100);
+console.log('PASS 36×27 detail color transmits in one grid and preserves both test hues');
 })().catch(e=>{console.error(e);process.exitCode=1});

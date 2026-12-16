@@ -47,16 +47,20 @@ function lzPack(input){const out=[],dict=new Map();let i=0;const hash=p=>p+3<inp
 while(i<input.length){const flagAt=out.length;out.push(0);for(let bit=0;bit<8&&i<input.length;bit++){let best=0,offset=0;const list=dict.get(hash(i))||[];for(let k=list.length-1;k>=0;k--){const p=list[k],distance=i-p;if(distance>65535)continue;let n=0;while(n<65538&&i+n<input.length&&input[p+n]===input[i+n])n++;if(n>best){best=n;offset=distance}if(best===input.length-i)break}if(best>=5){out[flagAt]|=1<<bit;const length=best-3;out.push(offset>>8,offset&255,length>>8,length&255);for(let n=0;n<best;n++)add(i++);}else{out.push(input[i]);add(i++)}}}return Uint8Array.from(out)}
 function lzUnpack(input,size){const out=new Uint8Array(size);let i=0,p=0;while(i<input.length&&p<size){const flags=input[i++];for(let bit=0;bit<8&&p<size;bit++){if(flags&(1<<bit)){if(i+4>input.length)throw Error('Truncated compressed pixels');const offset=input[i++]*256+input[i++],n=input[i++]*256+input[i++]+3;if(!offset||offset>p||p+n>size)throw Error('Invalid pixel reference');for(let k=0;k<n;k++){out[p]=out[p-offset];p++}}else{if(i>=input.length)throw Error('Missing pixel');out[p++]=input[i++]}}}if(p!==size||i!==input.length)throw Error('Invalid compressed pixels');return out}
 // Fast color: 32×24 luminance at 3 bits, plus two 4-bit chroma values per 4×4 block.
-const fastWidth = 32, fastHeight = 24, lumaBytes = 288;
-const fastChromaBytes = (fastWidth / 4) * (fastHeight / 4);
-const tileWidth = 8, tileHeight = 6;
-const tileRangeBytes = (fastWidth / tileWidth) * (fastHeight / tileHeight) * 2;
-
-function lumaRangeOffset(x, y) {
-  return 2 * (Math.floor(y / tileHeight) * (fastWidth / tileWidth) + Math.floor(x / tileWidth));
+function fastLayout(mode) {
+  const wide = mode === 9;
+  const fastWidth = wide ? 36 : 32, fastHeight = wide ? 27 : 24;
+  const tileWidth = wide ? 36 : 8, tileHeight = wide ? 9 : 6;
+  const block = wide ? 9 : 4;
+  const tileRangeBytes = mode === 7 ? 2 : 2 * (fastWidth / tileWidth) * (fastHeight / tileHeight);
+  const offset = (x,y) => mode === 7 ? 0 : 2 * (Math.floor(y/tileHeight) * (fastWidth/tileWidth) + Math.floor(x/tileWidth));
+  return { fastWidth, fastHeight, block, tileRangeBytes, offset,
+    lumaBytes:Math.ceil(fastWidth * fastHeight * 3 / 8),
+    fastChromaBytes:(fastWidth / block) * (fastHeight / block) };
 }
 
-function packFastColor(rgba) {
+function packFastColor(rgba, mode) {
+  const {fastWidth,fastHeight,block,tileRangeBytes,lumaBytes,fastChromaBytes,offset:rangeOffset} = fastLayout(mode);
   const rgb = resizeRGB(rgba, fastWidth, fastHeight);
   const payload = new Uint8Array(tileRangeBytes + lumaBytes + fastChromaBytes);
   const luminance = new Uint8Array(fastWidth * fastHeight);
@@ -64,12 +68,12 @@ function packFastColor(rgba) {
   for (let i = 0; i < luminance.length; i++) {
     const y = Math.round(.299 * rgb[3*i] + .587 * rgb[3*i+1] + .114 * rgb[3*i+2]);
     luminance[i] = y;
-    const offset = lumaRangeOffset(i % fastWidth, Math.floor(i / fastWidth));
+    const offset = rangeOffset(i % fastWidth, Math.floor(i / fastWidth));
     payload[offset] = Math.min(payload[offset], y);
     payload[offset + 1] = Math.max(payload[offset + 1], y);
   }
   for (let i = 0; i < luminance.length; i++) {
-    const offset = lumaRangeOffset(i % fastWidth, Math.floor(i / fastWidth));
+    const offset = rangeOffset(i % fastWidth, Math.floor(i / fastWidth));
     const low = payload[offset], range = Math.max(1, payload[offset + 1] - low);
     const value = Math.round((luminance[i] - low) * 7 / range);
     const bit = i * 3, byte = tileRangeBytes + (bit >> 3), shift = 13 - (bit & 7);
@@ -77,25 +81,25 @@ function packFastColor(rgba) {
     if ((bit & 7) > 5) payload[byte + 1] |= (value << shift) & 255;
   }
   const quantize = value => Math.max(0, Math.min(15, Math.round(value / 18) + 8));
-  for (let by = 0; by < fastHeight; by += 4) {
-    for (let bx = 0; bx < fastWidth; bx += 4) {
+  for (let by = 0; by < fastHeight; by += block) {
+    for (let bx = 0; bx < fastWidth; bx += block) {
       let cb = 0, cr = 0;
-      for (let dy = 0; dy < 4; dy++) {
-        for (let dx = 0; dx < 4; dx++) {
+      for (let dy = 0; dy < block; dy++) {
+        for (let dx = 0; dx < block; dx++) {
           const i = (by + dy) * fastWidth + bx + dx, y = luminance[i];
           cb += (rgb[3*i+2] - y) / 1.772;
           cr += (rgb[3*i] - y) / 1.402;
         }
       }
-      payload[tileRangeBytes + lumaBytes + (by / 4) * (fastWidth / 4) + bx / 4] =
-        (quantize(cb / 16) << 4) | quantize(cr / 16);
+      payload[tileRangeBytes + lumaBytes + (by / block) * (fastWidth / block) + bx / block] =
+        (quantize(cb / (block * block)) << 4) | quantize(cr / (block * block));
     }
   }
   return payload;
 }
 
 function unpackFastColor(payload, seq, mode) {
-  const rangeBytes = mode === 8 ? tileRangeBytes : 2;
+  const {fastWidth,fastHeight,block,tileRangeBytes:rangeBytes,lumaBytes,fastChromaBytes,offset:rangeOffset} = fastLayout(mode);
   if (payload.length !== rangeBytes + lumaBytes + fastChromaBytes) {
     throw Error('Invalid fast color frame');
   }
@@ -106,12 +110,12 @@ function unpackFastColor(payload, seq, mode) {
   for (let py = 0; py < fastHeight; py++) {
     for (let px = 0; px < fastWidth; px++) {
       const i = py * fastWidth + px, bit = i * 3;
-      const offset = mode === 8 ? lumaRangeOffset(px, py) : 0;
+      const offset = rangeOffset(px, py);
       const low = payload[offset], range = payload[offset + 1] - low;
       const byte = rangeBytes + (bit >> 3), shift = 13 - (bit & 7);
       const value = (((payload[byte] << 8) | payload[byte + 1]) >> shift) & 7;
       const y = low + value * range / 7;
-      const chroma = payload[rangeBytes + lumaBytes + (py >> 2) * (fastWidth / 4) + (px >> 2)];
+      const chroma = payload[rangeBytes + lumaBytes + Math.floor(py / block) * (fastWidth / block) + Math.floor(px / block)];
       const cb = ((chroma >> 4) - 8) * 18, cr = ((chroma & 15) - 8) * 18;
       data[4*i] = y + 1.402 * cr;
       data[4*i+1] = y - .344136 * cb - .714136 * cr;
@@ -123,11 +127,11 @@ function unpackFastColor(payload, seq, mode) {
 }
 
 function prepare(rgba,seq,color=false){const plain=new Uint8Array(391);new DataView(plain.buffer).setUint32(0,seq);let mode=0,payload;
-if(color==='fast'){mode=8;payload=packFastColor(rgba)}
+if(color==='fast'||color==='detail'){mode=color==='detail'?9:8;payload=packFastColor(rgba,mode)}
 else if(color==='rgb'){for(const [w,h] of [[64,48],[32,24],[16,12]]){const rgb=resizeRGB(rgba,w,h),compressed=lzPack(filterRGB(rgb,w));if(compressed.length+2<=384){mode=5;payload=new Uint8Array(compressed.length+2);payload.set([w,h]);payload.set(compressed,2);break}const runs=[w,h];for(let i=0;i<w*h;){let count=1;while(count<255&&i+count<w*h&&rgb[(i+count)*3]===rgb[i*3]&&rgb[(i+count)*3+1]===rgb[i*3+1]&&rgb[(i+count)*3+2]===rgb[i*3+2])count++;runs.push(count,rgb[i*3],rgb[i*3+1],rgb[i*3+2]);i+=count}if(runs.length<=384){mode=3;payload=Uint8Array.from(runs);break}}if(!payload){mode=4;payload=resizeRGB(rgba,12,9)}}
 else if(color){const values=new Uint8Array(3072);for(let i=0;i<3072;i++)values[i]=(rgba[i*4]>=128?4:0)|(rgba[i*4+1]>=128?2:0)|(rgba[i*4+2]>=128?1:0);const runs=[];for(let i=0;i<values.length;){let count=1;while(count<255&&i+count<values.length&&values[i+count]===values[i])count++;runs.push(count,values[i]);i+=count}if(runs.length<=384){mode=1;payload=Uint8Array.from(runs)}else{mode=2;payload=new Uint8Array(288);for(let y=0;y<24;y++)for(let x=0;x<32;x++){let r=0,g=0,b=0;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const j=((y*2+dy)*64+x*2+dx)*4;r+=rgba[j];g+=rgba[j+1];b+=rgba[j+2]}const v=(r>=512?4:0)|(g>=512?2:0)|(b>=512?1:0),i=y*32+x;for(let k=0;k<3;k++)payload[(i*3+k)>>3]|=((v>>(2-k))&1)<<(7-(i*3+k)%8)}}}
 else{payload=new Uint8Array(384);for(let i=0;i<3072;i++){const j=i*4;if(rgba[j]*77+rgba[j+1]*150+rgba[j+2]*29>=32768)payload[i>>3]|=1<<(7-i%8)}}plain[4]=mode;new DataView(plain.buffer).setUint16(5,payload.length);plain.set(payload,7);return plain}
-function restore(plain){if(plain.length!==391)throw Error('Invalid image');const mode=plain[4],length=new DataView(plain.buffer,plain.byteOffset,plain.byteLength).getUint16(5),payload=plain.subarray(7,7+length);if(length>384||mode>8)throw Error('Invalid image');if(mode===7||mode===8)return unpackFastColor(payload,new DataView(plain.buffer,plain.byteOffset).getUint32(0),mode);if(mode===6){if(length<4||payload[1]<1||payload[1]>32||payload[0]>=payload[1]||payload[2]>1)throw Error('Invalid image part');return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),part:payload[0],total:payload[1],encoding:payload[2],chunk:payload.slice(3),fragment:true}}if(mode>=3){let w=12,h=9,rgb;if(mode===5){w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h))throw Error('Invalid compressed dimensions');rgb=filterRGB(lzUnpack(payload.subarray(2),w*h*3),w,true)}else if(mode===4){if(length!==324)throw Error('Invalid RGB length');rgb=payload}else{w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h)||(length-2)%4)throw Error('Invalid RGB runs');rgb=new Uint8Array(w*h*3);let count=0;for(let i=2;i<length;i+=4){const run=payload[i];if(!run||count+run>w*h)throw Error('Invalid RGB run');for(let j=0;j<run;j++)rgb.set(payload.subarray(i+1,i+4),(count++)*3)}if(count!==w*h)throw Error('Incomplete RGB frame')}const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++)data.set([rgb[i*3],rgb[i*3+1],rgb[i*3+2],255],i*4);return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}const w=mode===2?32:64,h=mode===2?24:48,values=[];if(mode===1){if(length%2)throw Error('Invalid runs');for(let i=0;i<length;i+=2){if(!payload[i]||payload[i+1]>7||values.length+payload[i]>3072)throw Error('Invalid runs');for(let n=0;n<payload[i];n++)values.push(payload[i+1])}if(values.length!==3072)throw Error('Incomplete image')}else if(length!==(mode===0?384:288))throw Error('Invalid image length');const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++){let v;if(mode===0){v=((payload[i>>3]>>(7-i%8))&1)*255;data.set([v,v,v,255],i*4)}else{if(mode===1)v=values[i];else{v=0;for(let k=0;k<3;k++)v=(v<<1)|((payload[(i*3+k)>>3]>>(7-(i*3+k)%8))&1)}data.set([v&4?255:0,v&2?255:0,v&1?255:0,255],i*4)}}return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}
+function restore(plain){if(plain.length!==391)throw Error('Invalid image');const mode=plain[4],length=new DataView(plain.buffer,plain.byteOffset,plain.byteLength).getUint16(5),payload=plain.subarray(7,7+length);if(length>384||mode>9)throw Error('Invalid image');if(mode>=7)return unpackFastColor(payload,new DataView(plain.buffer,plain.byteOffset).getUint32(0),mode);if(mode===6){if(length<4||payload[1]<1||payload[1]>32||payload[0]>=payload[1]||payload[2]>1)throw Error('Invalid image part');return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),part:payload[0],total:payload[1],encoding:payload[2],chunk:payload.slice(3),fragment:true}}if(mode>=3){let w=12,h=9,rgb;if(mode===5){w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h))throw Error('Invalid compressed dimensions');rgb=filterRGB(lzUnpack(payload.subarray(2),w*h*3),w,true)}else if(mode===4){if(length!==324)throw Error('Invalid RGB length');rgb=payload}else{w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h)||(length-2)%4)throw Error('Invalid RGB runs');rgb=new Uint8Array(w*h*3);let count=0;for(let i=2;i<length;i+=4){const run=payload[i];if(!run||count+run>w*h)throw Error('Invalid RGB run');for(let j=0;j<run;j++)rgb.set(payload.subarray(i+1,i+4),(count++)*3)}if(count!==w*h)throw Error('Incomplete RGB frame')}const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++)data.set([rgb[i*3],rgb[i*3+1],rgb[i*3+2],255],i*4);return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}const w=mode===2?32:64,h=mode===2?24:48,values=[];if(mode===1){if(length%2)throw Error('Invalid runs');for(let i=0;i<length;i+=2){if(!payload[i]||payload[i+1]>7||values.length+payload[i]>3072)throw Error('Invalid runs');for(let n=0;n<payload[i];n++)values.push(payload[i+1])}if(values.length!==3072)throw Error('Incomplete image')}else if(length!==(mode===0?384:288))throw Error('Invalid image length');const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++){let v;if(mode===0){v=((payload[i>>3]>>(7-i%8))&1)*255;data.set([v,v,v,255],i*4)}else{if(mode===1)v=values[i];else{v=0;for(let k=0;k<3;k++)v=(v<<1)|((payload[(i*3+k)>>3]>>(7-(i*3+k)%8))&1)}data.set([v&4?255:0,v&2?255:0,v&1?255:0,255],i*4)}}return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}
 function preview(rgba,seq,color){return restore(prepare(rgba,seq,color))}
 async function encrypt(rgba,seq,k,color=false){return seal(prepare(rgba,seq,color),k)}
 async function seal(plain,k){const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:AAD},k,plain)),packet=new Uint8Array(LENGTH);packet.set(iv);packet.set(cipher,12);return packet}
