@@ -178,4 +178,32 @@ assert.equal(paletteDecoded.w,48);
 assert.equal(paletteDecoded.h,48);
 assert.deepEqual(paletteDecoded.data,palettePattern);
 console.log('PASS 48×48 square palette preserves single-pixel color placement in one calibrated grid');
+
+const detailInput = new Uint8ClampedArray(52 * 52 * 4);
+for (let i=0;i<52*52;i++) detailInput.set(paletteColors[i%4],i*4);
+const detailGrid = await g.paletteRGBFrame(detailInput,214,key,52,52);
+assert.equal(detailGrid.packets.length,1);
+assert.equal(detailGrid.image.bytes,740);
+g.draw(ctx,detailGrid.packets[0]);
+const litUnevenly = bytes.slice();
+for (let y=0;y<800;y++) for (let x=0;x<800;x++) {
+  const i=(y*800+x)*4, gray=bytes[i];
+  if (gray!==bytes[i+1] || gray!==bytes[i+2]) continue;
+  const value = 10 + gray * (.49 + .50 * x / 799) - 10 * y / 799;
+  litUnevenly.set([value,value,value,255],i);
+}
+const balancedLighting = await g.readFrame(g.read({data:litUnevenly,width:800,height:800}),key,{});
+assert.equal(balancedLighting.w,52);
+assert.equal(balancedLighting.h,52);
+assert.deepEqual(balancedLighting.data,detailInput);
+// Simulate the old calibration geometry under the same uneven exposure.
+for (const y of [45,755]) for (const x of [100,140,180,220,580,620,660,700]) {
+  for (let dy=-16;dy<16;dy++) for(let dx=-18;dx<18;dx++) {
+    const i=((y+dy)*800+x+dx)*4;
+    const value=10+255*(.49+.50*(x+dx)/799)-10*(y+dy)/799;
+    litUnevenly.set([value,value,value,255],i);
+  }
+}
+await assert.rejects(async () => g.readFrame(g.read({data:litUnevenly,width:800,height:800}),key,{}));
+console.log('PASS 52×52 fits in one grid and side calibration recovers a frame that center-only calibration misses');
 })().catch(e=>{console.error(e);process.exitCode=1});

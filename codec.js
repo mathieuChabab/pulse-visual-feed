@@ -166,7 +166,7 @@ if(color==='fast'||color==='detail'||color==='vivid'||color==='light'){mode=colo
 else if(color==='rgb'){for(const [w,h] of [[64,48],[32,24],[16,12]]){const rgb=resizeRGB(rgba,w,h),compressed=lzPack(filterRGB(rgb,w));if(compressed.length+2<=384){mode=5;payload=new Uint8Array(compressed.length+2);payload.set([w,h]);payload.set(compressed,2);break}const runs=[w,h];for(let i=0;i<w*h;){let count=1;while(count<255&&i+count<w*h&&rgb[(i+count)*3]===rgb[i*3]&&rgb[(i+count)*3+1]===rgb[i*3+1]&&rgb[(i+count)*3+2]===rgb[i*3+2])count++;runs.push(count,rgb[i*3],rgb[i*3+1],rgb[i*3+2]);i+=count}if(runs.length<=384){mode=3;payload=Uint8Array.from(runs);break}}if(!payload){mode=4;payload=resizeRGB(rgba,12,9)}}
 else if(color){const values=new Uint8Array(3072);for(let i=0;i<3072;i++)values[i]=(rgba[i*4]>=128?4:0)|(rgba[i*4+1]>=128?2:0)|(rgba[i*4+2]>=128?1:0);const runs=[];for(let i=0;i<values.length;){let count=1;while(count<255&&i+count<values.length&&values[i+count]===values[i])count++;runs.push(count,values[i]);i+=count}if(runs.length<=384){mode=1;payload=Uint8Array.from(runs)}else{mode=2;payload=new Uint8Array(288);for(let y=0;y<24;y++)for(let x=0;x<32;x++){let r=0,g=0,b=0;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const j=((y*2+dy)*64+x*2+dx)*4;r+=rgba[j];g+=rgba[j+1];b+=rgba[j+2]}const v=(r>=512?4:0)|(g>=512?2:0)|(b>=512?1:0),i=y*32+x;for(let k=0;k<3;k++)payload[(i*3+k)>>3]|=((v>>(2-k))&1)<<(7-(i*3+k)%8)}}}
 else{payload=new Uint8Array(384);for(let i=0;i<3072;i++){const j=i*4;if(rgba[j]*77+rgba[j+1]*150+rgba[j+2]*29>=32768)payload[i>>3]|=1<<(7-i%8)}}plain[4]=mode;new DataView(plain.buffer).setUint16(5,payload.length);plain.set(payload,7);return plain}
-function restore(plain){if(plain.length!==391)throw Error('Invalid image');const mode=plain[4],length=new DataView(plain.buffer,plain.byteOffset,plain.byteLength).getUint16(5),payload=plain.subarray(7,7+length);if(length>384||mode>11)throw Error('Invalid image');if(mode>=7)return unpackFastColor(payload,new DataView(plain.buffer,plain.byteOffset).getUint32(0),mode);if(mode===6){if(length<4||payload[1]<1||payload[1]>32||payload[0]>=payload[1]||payload[2]>7||((payload[2]>=2&&payload[2]<=4)&&payload[1]!==2)||(payload[2]>=5&&payload[1]%2!==0)||(payload[2]===7&&payload[1]!==2))throw Error('Invalid image part');return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),part:payload[0],total:payload[1],encoding:payload[2],chunk:payload.slice(3),fragment:true}}if(mode>=3){let w=12,h=9,rgb;if(mode===5){w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h))throw Error('Invalid compressed dimensions');rgb=filterRGB(lzUnpack(payload.subarray(2),w*h*3),w,true)}else if(mode===4){if(length!==324)throw Error('Invalid RGB length');rgb=payload}else{w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h)||(length-2)%4)throw Error('Invalid RGB runs');rgb=new Uint8Array(w*h*3);let count=0;for(let i=2;i<length;i+=4){const run=payload[i];if(!run||count+run>w*h)throw Error('Invalid RGB run');for(let j=0;j<run;j++)rgb.set(payload.subarray(i+1,i+4),(count++)*3)}if(count!==w*h)throw Error('Incomplete RGB frame')}const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++)data.set([rgb[i*3],rgb[i*3+1],rgb[i*3+2],255],i*4);return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}const w=mode===2?32:64,h=mode===2?24:48,values=[];if(mode===1){if(length%2)throw Error('Invalid runs');for(let i=0;i<length;i+=2){if(!payload[i]||payload[i+1]>7||values.length+payload[i]>3072)throw Error('Invalid runs');for(let n=0;n<payload[i];n++)values.push(payload[i+1])}if(values.length!==3072)throw Error('Incomplete image')}else if(length!==(mode===0?384:288))throw Error('Invalid image length');const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++){let v;if(mode===0){v=((payload[i>>3]>>(7-i%8))&1)*255;data.set([v,v,v,255],i*4)}else{if(mode===1)v=values[i];else{v=0;for(let k=0;k<3;k++)v=(v<<1)|((payload[(i*3+k)>>3]>>(7-(i*3+k)%8))&1)}data.set([v&4?255:0,v&2?255:0,v&1?255:0,255],i*4)}}return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}
+function restore(plain){if(plain.length!==391)throw Error('Invalid image');const mode=plain[4],length=new DataView(plain.buffer,plain.byteOffset,plain.byteLength).getUint16(5),payload=plain.subarray(7,7+length);if(length>384||mode>11)throw Error('Invalid image');if(mode>=7)return unpackFastColor(payload,new DataView(plain.buffer,plain.byteOffset).getUint32(0),mode);if(mode===6){if(length<4||payload[1]<1||payload[1]>32||payload[0]>=payload[1]||payload[2]>8||((payload[2]>=2&&payload[2]<=4)&&payload[1]!==2)||(payload[2]>=5&&payload[1]%2!==0)||(payload[2]>=7&&payload[1]!==2))throw Error('Invalid image part');return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),part:payload[0],total:payload[1],encoding:payload[2],chunk:payload.slice(3),fragment:true}}if(mode>=3){let w=12,h=9,rgb;if(mode===5){w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h))throw Error('Invalid compressed dimensions');rgb=filterRGB(lzUnpack(payload.subarray(2),w*h*3),w,true)}else if(mode===4){if(length!==324)throw Error('Invalid RGB length');rgb=payload}else{w=payload[0];h=payload[1];if(![[64,48],[32,24],[16,12]].some(([a,b])=>a===w&&b===h)||(length-2)%4)throw Error('Invalid RGB runs');rgb=new Uint8Array(w*h*3);let count=0;for(let i=2;i<length;i+=4){const run=payload[i];if(!run||count+run>w*h)throw Error('Invalid RGB run');for(let j=0;j<run;j++)rgb.set(payload.subarray(i+1,i+4),(count++)*3)}if(count!==w*h)throw Error('Incomplete RGB frame')}const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++)data.set([rgb[i*3],rgb[i*3+1],rgb[i*3+2],255],i*4);return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}const w=mode===2?32:64,h=mode===2?24:48,values=[];if(mode===1){if(length%2)throw Error('Invalid runs');for(let i=0;i<length;i+=2){if(!payload[i]||payload[i+1]>7||values.length+payload[i]>3072)throw Error('Invalid runs');for(let n=0;n<payload[i];n++)values.push(payload[i+1])}if(values.length!==3072)throw Error('Incomplete image')}else if(length!==(mode===0?384:288))throw Error('Invalid image length');const data=new Uint8ClampedArray(w*h*4);for(let i=0;i<w*h;i++){let v;if(mode===0){v=((payload[i>>3]>>(7-i%8))&1)*255;data.set([v,v,v,255],i*4)}else{if(mode===1)v=values[i];else{v=0;for(let k=0;k<3;k++)v=(v<<1)|((payload[(i*3+k)>>3]>>(7-(i*3+k)%8))&1)}data.set([v&4?255:0,v&2?255:0,v&1?255:0,255],i*4)}}return {seq:new DataView(plain.buffer,plain.byteOffset).getUint32(0),w,h,data,mode,bytes:length}}
 function preview(rgba,seq,color){return restore(prepare(rgba,seq,color))}
 async function encrypt(rgba,seq,k,color=false){return seal(prepare(rgba,seq,color),k)}
 async function seal(plain,k){const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:AAD},k,plain)),packet=new Uint8Array(LENGTH);packet.set(iv);packet.set(cipher,12);return packet}
@@ -176,7 +176,10 @@ function decode(bits){const packet=new Uint8Array(LENGTH);let corrected=0;for(le
 // Gray ordering makes adjacent brightness errors flip only one of the two bits.
 const graySymbols = [0, 1, 3, 2];
 const grayPaint = ['black', '#555555', '#aaaaaa', 'white'];
-const swatchX = [310, 370, 430, 490];
+const swatchX = [310,370,430,490];
+const leftSwatches = [100,140,180,220];
+const rightSwatches = [580,620,660,700];
+const swatchGroups = [leftSwatches,swatchX,rightSwatches];
 const swatchY = [45, 755];
 
 function draw(ctx, packet) {
@@ -196,7 +199,7 @@ function draw(ctx, packet) {
     }
     for (let level = 0; level < 3; level++) {
       ctx.fillStyle = grayPaint[level];
-      for (const y of swatchY) ctx.fillRect(swatchX[level] - 20, y - 16, 40, 32);
+      for (const y of swatchY) for (const group of swatchGroups) ctx.fillRect(group[level] - 18,y - 16,36,32);
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; ) {
           if (levels[y * N + x] !== level) { x++; continue; }
@@ -208,9 +211,9 @@ function draw(ctx, packet) {
     }
     // Outline the white swatch so the reference is visible on the white border.
     ctx.fillStyle = 'black';
-    for (const y of swatchY) ctx.fillRect(swatchX[3] - 20, y - 16, 40, 32);
+    for (const y of swatchY) for (const group of swatchGroups) ctx.fillRect(group[3] - 18,y - 16,36,32);
     ctx.fillStyle = 'white';
-    for (const y of swatchY) ctx.fillRect(swatchX[3] - 18, y - 14, 36, 28);
+    for (const y of swatchY) for (const group of swatchGroups) ctx.fillRect(group[3] - 16,y - 14,32,28);
     return;
   }
   ctx.fillStyle = 'black';
@@ -246,23 +249,37 @@ function read(image, tracker) {
     return (image.data[j] + image.data[j + 1] + image.data[j + 2]) / 3;
   }
 
-  const rails = swatchY.map(y => swatchX.map(x =>
-    (shade(x,y) + shade(x-8,y) + shade(x+8,y) + shade(x,y-8) + shade(x,y+8)) / 5));
-  const validRail = rail => rail.slice(1).every((value, i) => value - rail[i] >= 12);
-  const calibrated = rails.filter(validRail);
-  const fourLevels = calibrated.length > 0;
+  function measureRail(xs, y) {
+    const rail = xs.map(x =>
+      (shade(x,y) + shade(x-8,y) + shade(x+8,y) + shade(x,y-8) + shade(x,y+8)) / 5);
+    if (!rail.slice(1).every((value,i) => value - rail[i] >= 12)) return null;
+    return rail.slice(0,3).map((value,i) => (value + rail[i+1]) / 2);
+  }
+  // Legacy frames have only the center swatches. Use both side rails where available.
+  const middle = swatchY.map(y => measureRail(swatchX,y));
+  const left = swatchY.map(y => measureRail(leftSwatches,y));
+  const right = swatchY.map(y => measureRail(rightSwatches,y));
+  const spatial = Boolean((left[0] || right[0]) && (left[1] || right[1]) &&
+    (left[0] || left[1]) && (right[0] || right[1]));
+  const topLeft = spatial ? left[0] ?? left[1] : middle[0] ?? middle[1];
+  const bottomLeft = spatial ? left[1] ?? left[0] : middle[1] ?? middle[0];
+  const topRight = spatial ? right[0] ?? right[1] : topLeft;
+  const bottomRight = spatial ? right[1] ?? right[0] : bottomLeft;
+  const fourLevels = Boolean(topLeft);
   const upper = new Uint8Array(N * N);
   const lower = fourLevels ? new Uint8Array(N * N) : null;
   let white = 0;
   if (!fourLevels) {
     for (const [x,y] of [[90,68],[400,68],[710,68],[68,400],[732,400]]) white += shade(x,y) / 5;
   }
-  const top = calibrated[0], bottom = calibrated[1] ?? top;
   for (let row = 0; row < N; row++) {
     const y = START + (row + .5) * CELL;
     const fraction = (y - swatchY[0]) / (swatchY[1] - swatchY[0]);
-    const thresholds = fourLevels ? top.slice(0,3).map((v, i) =>
-      ((v + top[i+1]) * (1 - fraction) + (bottom[i] + bottom[i+1]) * fraction) / 2) : null;
+    const thresholds = fourLevels ? topLeft.map((v,i) => v + (bottomLeft[i] - v)*fraction) : null;
+    // The average x positions of the left and right reference groups are 160 and 640.
+    const steps = spatial ? topRight.map((v,i) =>
+      (v + (bottomRight[i] - v)*fraction - thresholds[i]) * CELL / 480) : null;
+    if (steps) for (let i = 0; i < 3; i++) thresholds[i] += steps[i] * ((START + CELL/2 - 160)/CELL);
     for (let col = 0; col < N; col++) {
       const x = START + (col + .5) * CELL, i = row * N + col;
       const value = (shade(x-1,y) + shade(x,y) + shade(x+1,y)) / 3;
@@ -271,6 +288,7 @@ function read(image, tracker) {
         const symbol = graySymbols[level];
         upper[i] = symbol >> 1;
         lower[i] = symbol & 1;
+        if (steps) { thresholds[0] += steps[0]; thresholds[1] += steps[1]; thresholds[2] += steps[2]; }
       } else {
         upper[i] = value < white * .52 ? 1 : 0;
       }
@@ -328,9 +346,12 @@ function rgbImage(rgb, seq, w, h, bytes=rgb.length) {
   return {seq,w,h,data,mode:6,bytes};
 }
 
-// Four local RGB colors per 12x12 tile. Every pixel keeps its own palette index.
-const paletteSide = 48, paletteTile = 12, paletteTiles = 16;
-const paletteBytes = paletteTiles * 8, paletteFrameBytes = paletteBytes + 48 * 48 / 4;
+// Each tile gets four local RGB colors. Every pixel retains its own palette index.
+function paletteLayout(side) {
+  const tileWidth = side / 4, tileHeight = side === 52 ? 26 : 12;
+  const tiles = 4 * (side / tileHeight), paletteBytes = tiles * 8;
+  return {side,tileWidth,tileHeight,tiles,paletteBytes,frameBytes:paletteBytes + side*side/4};
+}
 
 function paletteDistance(rgb, index, color) {
   const r = rgb[index] - color[0], g = rgb[index + 1] - color[1], b = rgb[index + 2] - color[2];
@@ -355,17 +376,18 @@ function fromRGB565(value) {
   return [(value >> 11)*255/31, ((value >> 5) & 63)*255/63, (value & 31)*255/31];
 }
 
-function packSquarePalette(rgb) {
-  const packed = new Uint8Array(paletteFrameBytes);
+function packSquarePalette(rgb, side) {
+  const {tileWidth,tileHeight,tiles,paletteBytes,frameBytes} = paletteLayout(side);
+  const packed = new Uint8Array(frameBytes);
   const view = new DataView(packed.buffer);
-  for (let tile = 0; tile < paletteTiles; tile++) {
-    const left = (tile % 4) * paletteTile, top = Math.floor(tile / 4) * paletteTile;
+  for (let tile = 0; tile < tiles; tile++) {
+    const left = (tile % 4) * tileWidth, top = Math.floor(tile / 4) * tileHeight;
     const indices = [], mean = [0,0,0];
-    for (let y = top; y < top + paletteTile; y++) {
-      for (let x = left; x < left + paletteTile; x++) {
-        const index = (y * paletteSide + x) * 3;
+    for (let y = top; y < top + tileHeight; y++) {
+      for (let x = left; x < left + tileWidth; x++) {
+        const index = (y * side + x) * 3;
         indices.push(index);
-        for (let c=0;c<3;c++) mean[c] += rgb[index+c] / (paletteTile * paletteTile);
+        for (let c=0;c<3;c++) mean[c] += rgb[index+c] / (tileWidth * tileHeight);
       }
     }
 
@@ -404,29 +426,30 @@ function packSquarePalette(rgb) {
   return packed;
 }
 
-function decodeSquarePalette(bytes, seq) {
-  if (bytes.length !== paletteFrameBytes) throw Error('Invalid square palette image');
+function decodeSquarePalette(bytes, seq, side) {
+  const {tileWidth,tileHeight,tiles,paletteBytes,frameBytes} = paletteLayout(side);
+  if (bytes.length !== frameBytes) throw Error('Invalid square palette image');
   const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-  const palette = Array.from({length:paletteTiles*4}, (_,i) => fromRGB565(view.getUint16(i*2)));
-  const data = new Uint8ClampedArray(paletteSide * paletteSide * 4);
-  for (let i=0;i<paletteSide*paletteSide;i++) {
-    const tile = Math.floor((i % paletteSide) / paletteTile) +
-      4 * Math.floor(Math.floor(i / paletteSide) / paletteTile);
+  const palette = Array.from({length:tiles*4}, (_,i) => fromRGB565(view.getUint16(i*2)));
+  const data = new Uint8ClampedArray(side * side * 4);
+  for (let i=0;i<side*side;i++) {
+    const tile = Math.floor((i % side) / tileWidth) +
+      4 * Math.floor(Math.floor(i / side) / tileHeight);
     const index = (bytes[paletteBytes + (i >> 2)] >> (6 - 2 * (i & 3))) & 3;
     const color = palette[tile*4 + index];
     data.set([color[0],color[1],color[2],255],i*4);
   }
-  return {seq,w:paletteSide,h:paletteSide,data,mode:6,bytes:bytes.length};
+  return {seq,w:side,h:side,data,mode:6,bytes:bytes.length};
 }
 
-async function paletteRGBFrame(rgba, seq, key, sourceWidth=64) {
-  const bytes = packSquarePalette(resizeRGB(rgba,paletteSide,paletteSide,sourceWidth,true));
-  const mid = bytes.length / 2;
+async function paletteRGBFrame(rgba, seq, key, sourceWidth=64, side=48) {
+  const bytes = packSquarePalette(resizeRGB(rgba,side,side,sourceWidth,true),side);
+  const mid = bytes.length / 2, encoding = side === 52 ? 8 : 7;
   const fragments = await Promise.all([
-    sealPart(bytes.subarray(0,mid),seq,0,2,7,key),
-    sealPart(bytes.subarray(mid),seq,1,2,7,key)
+    sealPart(bytes.subarray(0,mid),seq,0,2,encoding,key),
+    sealPart(bytes.subarray(mid),seq,1,2,encoding,key)
   ]);
-  return {packets:[fragments],image:decodeSquarePalette(bytes,seq)};
+  return {packets:[fragments],image:decodeSquarePalette(bytes,seq,side)};
 }
 
 async function squareRGBFrame(rgba, seq, key, sourceWidth) {
@@ -495,8 +518,8 @@ function assemble(state, f) {
     joined.set(part,pos);
     pos += part.length;
   }
-  if (f.encoding === 7) {
-    state.image = decodeSquarePalette(joined,f.seq);
+  if (f.encoding === 7 || f.encoding === 8) {
+    state.image = decodeSquarePalette(joined,f.seq,f.encoding === 8 ? 52 : 48);
     return state.image;
   }
   const square = f.encoding >= 5, w = square ? 48 : 64, h = 48;

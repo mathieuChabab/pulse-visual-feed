@@ -27,13 +27,16 @@ for(let y=0;y<48;y++)for(let x=0;x<64;x++){if(mode==='gradient'){ctx.fillStyle=`
 function source(t){
   const video = $('video');
   const webcam = stream && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0;
-  const square = webcam && ['square','fineColor','squareRGB','paletteRGB'].includes($('colorMode').value);
-  const width = square ? 48 : 64;
+  const square = webcam && ['square','fineColor','squareRGB','paletteRGB','detailPalette'].includes($('colorMode').value);
+  const detail = square && $('colorMode').value === 'detailPalette';
+  const width = detail ? 52 : square ? 48 : 64;
+  const height = detail ? 52 : 48;
+  if (small.height !== height) small.height = height;
   if (small.width !== width) small.width = width;
   if (square) {
     const side = Math.min(video.videoWidth, video.videoHeight);
-    ctx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, 48, 48);
-  } else if(webcam)ctx.drawImage(video,0,0,64,48);else if(($('scene')?.value||'timer')!=='timer')animation($('scene').value,Math.max(0,t-origin));else{const elapsed=Math.floor(Math.max(0,t-origin)/100),minutes=String(Math.floor(elapsed/600)%100).padStart(2,'0'),seconds=String(Math.floor(elapsed/10)%60).padStart(2,'0');ctx.fillStyle='black';ctx.fillRect(0,0,64,48);text(minutes+':'+seconds+'.'+elapsed%10,5,7);text(String(seq).padStart(5,'0').slice(-5),13,29)}const preview=$('preview');if(preview.width!==width){preview.width=width}if(preview.style)preview.style.aspectRatio=width+" / 48";preview.getContext('2d').drawImage(small,0,0)}
+    ctx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, width, height);
+  } else if(webcam)ctx.drawImage(video,0,0,64,48);else if(($('scene')?.value||'timer')!=='timer')animation($('scene').value,Math.max(0,t-origin));else{const elapsed=Math.floor(Math.max(0,t-origin)/100),minutes=String(Math.floor(elapsed/600)%100).padStart(2,'0'),seconds=String(Math.floor(elapsed/10)%60).padStart(2,'0');ctx.fillStyle='black';ctx.fillRect(0,0,64,48);text(minutes+':'+seconds+'.'+elapsed%10,5,7);text(String(seq).padStart(5,'0').slice(-5),13,29)}const preview=$('preview');if(preview.width!==width)preview.width=width;if(preview.height!==height)preview.height=height;if(preview.style)preview.style.aspectRatio=width+" / "+height;preview.getContext('2d').drawImage(small,0,0)}
 
 async function transmit() {
   if (encrypting) return;
@@ -43,11 +46,11 @@ async function transmit() {
     const mode = $('colorMode').value;
     if (!packetQueue.length) {
       const sourceWidth = small.width;
-      const rgba = ctx.getImageData(0,0,sourceWidth,48).data;
+      const rgba = ctx.getImageData(0,0,sourceWidth,small.height).data;
       const frameSeq = seq, key = await keyPromise;
       let packets, image;
-      if (mode === 'paletteRGB') {
-        ({packets,image} = await PulseCodec.grid.paletteRGBFrame(rgba,frameSeq,key,sourceWidth));
+      if (mode === 'paletteRGB' || mode === 'detailPalette') {
+        ({packets,image} = await PulseCodec.grid.paletteRGBFrame(rgba,frameSeq,key,sourceWidth,mode === 'detailPalette' ? 52 : 48));
       } else if (mode === 'squareRGB') {
         ({packets,image} = await PulseCodec.grid.squareRGBFrame(rgba,frameSeq,key,sourceWidth));
       } else if (mode === 'paired' || mode === 'gray4' || mode === 'square' || mode === 'fineColor') {
@@ -86,7 +89,7 @@ async function transmit() {
     const span = now - sentTimes[0];
     const fps = span >= 500 ? ((sentTimes.length - 1) * 1000 / span).toFixed(1) : 'measuring';
     const target = Number($('rate').value) ? $('rate').value + ' fps target' : 'Max display rate';
-    const label = {paletteRGB:'square RGB palette',squareRGB:'square full RGB',fineColor:'richer square color',square:'square color',gray4:'four-level color',paired:'two-grid color',light:'light color',vivid:'balanced color',detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
+    const label = {detailPalette:'detail RGB palette',paletteRGB:'square RGB palette',squareRGB:'square full RGB',fineColor:'richer square color',square:'square color',gray4:'four-level color',paired:'two-grid color',light:'light color',vivid:'balanced color',detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
     const parts = queuedTotal > 1 ? ` | part ${part}/${queuedTotal}` : '';
     $('sentRate').textContent = target;
     $('status').textContent = `Frame ${sent.seq} | ${fps} actual grid fps | ${sent.w}×${sent.h} ${label}${parts}`;
