@@ -147,4 +147,22 @@ assert.deepEqual(richerDecoded.data,richer.image.data);
 assert(richerDecoded.data[0] > richerDecoded.data[2] + 100);
 assert(richerDecoded.data[4*4+2] > richerDecoded.data[4*4] + 100);
 console.log('PASS one calibrated grid carries 48×48 with distinct 4-pixel color bands');
+const exactInput = new Uint8ClampedArray(crypto.getRandomValues(new Uint8Array(48*48*4)));
+for (let i=3;i<exactInput.length;i+=4) exactInput[i]=255;
+const exact = await g.squareRGBFrame(exactInput,211,key,48);
+const exactState = {};
+assert.equal(exact.packets.length,10);
+for (let i=0;i<exact.packets.length;i++) {
+  g.draw(ctx,exact.packets[i]);
+  const frame = await g.readFrame(g.read({data:bytes,width:800,height:800}),key,exactState);
+  if(i+1<exact.packets.length) assert.equal(frame,null);
+  else assert.deepEqual(frame.data,exactInput);
+}
+const solid = new Uint8ClampedArray(48*48*4);
+for (let i=0;i<solid.length;i+=4) solid.set([27,113,219,255],i);
+const smallExact = await g.squareRGBFrame(solid,212,key,48);
+assert.equal(smallExact.packets.length,1);
+g.draw(ctx,smallExact.packets[0]);
+assert.deepEqual((await g.readFrame(g.read({data:bytes,width:800,height:800}),key,exactState)).data,solid);
+console.log('PASS Square Full RGB preserves exact colors in one compressed grid or up to ten uncompressed grids');
 })().catch(e=>{console.error(e);process.exitCode=1});

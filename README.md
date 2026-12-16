@@ -62,3 +62,5 @@ V22 adds Four-level color at 48×40. The 72×72 grid transmits both authenticate
 V23 defaults to Square color at 48×48. A center crop uses the camera’s shorter side and scales it to a square. Each image fits into one calibrated four-level grid. The 48×40 rectangular mode remains available. Refresh both pages for V23.
 
 V24 defaults to Richer square color. The 48 by 48 webcam crop uses 4 by 4 chroma blocks instead of 6 by 4, increasing color sample count by 50 percent. The same calibrated four-level grid carries one complete frame at the same 30 FPS send target. Square color stays available for comparison.
+
+V25 adds Square Full RGB as an optional 48 by 48 mode. It preserves each cropped pixel’s 24-bit RGB values, uses lossless compression when smaller, and sends up to ten calibrated four-level grids per image. At 30 received grids per second, a ten-grid image caps playback at three complete images per second before losses. Richer square color remains the one-grid default. Refresh both pages.
