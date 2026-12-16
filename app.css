@@ -31,3 +31,5 @@
 .receiver-page .receiver-media canvas,.receiver-page .receiver-media video{position:absolute;inset:0;width:100%;height:100%;max-width:none;aspect-ratio:auto;object-fit:contain;display:block}
 .receiver-page #stats{margin:0;font-size:11px;line-height:14px;min-height:28px;max-height:28px;overflow:hidden;overflow-wrap:anywhere;color:#a7bad2}
 @media(orientation:landscape){.receiver-views{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.receiver-page main{gap:4px}.receiver-page button{padding:5px 14px;min-height:34px}.receiver-page #stats{min-height:14px;max-height:28px}}
+
+.receiver-page main{grid-template-rows:auto auto auto auto minmax(0,1fr) auto}.lens-controls{display:flex;gap:8px;align-items:center;min-width:0;font-size:11px}.lens-controls select{padding:5px;font-size:11px;min-width:0;width:48%;max-width:240px}.lens-controls label{min-width:0;gap:4px;flex:1}.lens-controls input{width:55px;min-width:25px;flex:1}.lens-controls output{width:28px}
