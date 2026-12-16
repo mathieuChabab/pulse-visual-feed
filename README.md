@@ -1,4 +1,16 @@
-# Pulse V5 — encrypted optical video
+# Pulse
+
+## Use Pulse in Safari and on your desktop
+
+On the published HTTPS site, open the home page on the desktop to display the Pulse grid. On your iPhone, open `receiver.html`, tap **Start camera**, and aim the rear camera at the full grid, including all four corners. Allow camera access when Safari asks. The hosted pages work without a native app, a certificate profile, or a local server.
+
+**Developer mode is still active.** The shared development key does not restrict who can decode the grid. Use a test scene or non-private footage until private pairing is available.
+
+### Publish the two pages
+
+In the repository's **Settings → Pages**, select **GitHub Actions** as the source. Then run **Publish Pulse to GitHub Pages** from Actions on `main`. The deployment contains only the sender, receiver, and their browser assets. GitHub shows the HTTPS URL in the deployment. Private repositories require an eligible GitHub plan, and a Pages site can be publicly accessible even when its source repository is private.
+
+## Local setup and release history
 
 Run start.cmd. It prints the desktop sender and iPhone setup URLs. Existing certificate installation still works. Refresh both apps to load V5.
 

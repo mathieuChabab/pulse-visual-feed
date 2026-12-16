@@ -48,7 +48,7 @@ def main():
         def do_GET(self):
             path=self.path.split('?')[0]
             mime='text/html; charset=utf-8'
-            if path=='/': path='/setup.html'
+            if path=='/': path='/sender.html'
             if path=='/config.json':
                 data=json.dumps({'ip':ip,'receiver':f'https://{ip}:8443/receiver.html','setup':f'http://{ip}:8080/setup.html'}).encode();mime='application/json'
             elif path=='/pulse-root.cer': data=rootcert;mime='application/x-x509-ca-cert'
