@@ -24,7 +24,16 @@ for(let y=0;y<48;y++)for(let x=0;x<64;x++){if(mode==='gradient'){ctx.fillStyle=`
  else if(mode==='checker'){lit=(Math.floor((x+u*12)/8)+Math.floor((y+u*6)/8))%2===0}
  if(lit){ctx.fillStyle=$('colorMode')?.value==='color'?['#00ffff','#ff00ff','#ffff00','#00ff00'][Math.floor(y/12)%4]:'white';ctx.fillRect(x,y,1,1)}}
 }
-function source(t){if(stream&&$('video').readyState>=2)ctx.drawImage($('video'),0,0,64,48);else if(($('scene')?.value||'timer')!=='timer')animation($('scene').value,Math.max(0,t-origin));else{const elapsed=Math.floor(Math.max(0,t-origin)/100),minutes=String(Math.floor(elapsed/600)%100).padStart(2,'0'),seconds=String(Math.floor(elapsed/10)%60).padStart(2,'0');ctx.fillStyle='black';ctx.fillRect(0,0,64,48);text(minutes+':'+seconds+'.'+elapsed%10,5,7);text(String(seq).padStart(5,'0').slice(-5),13,29)}const preview=$('preview');if(preview.width!==64||preview.height!==48){preview.width=64;preview.height=48}preview.getContext('2d').drawImage(small,0,0)}
+function source(t){
+  const video = $('video');
+  const webcam = stream && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0;
+  const square = webcam && $('colorMode').value === 'square';
+  const width = square ? 48 : 64;
+  if (small.width !== width) small.width = width;
+  if (square) {
+    const side = Math.min(video.videoWidth, video.videoHeight);
+    ctx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, 48, 48);
+  } else if(webcam)ctx.drawImage(video,0,0,64,48);else if(($('scene')?.value||'timer')!=='timer')animation($('scene').value,Math.max(0,t-origin));else{const elapsed=Math.floor(Math.max(0,t-origin)/100),minutes=String(Math.floor(elapsed/600)%100).padStart(2,'0'),seconds=String(Math.floor(elapsed/10)%60).padStart(2,'0');ctx.fillStyle='black';ctx.fillRect(0,0,64,48);text(minutes+':'+seconds+'.'+elapsed%10,5,7);text(String(seq).padStart(5,'0').slice(-5),13,29)}const preview=$('preview');if(preview.width!==width){preview.width=width}if(preview.style)preview.style.aspectRatio=width+" / 48";preview.getContext('2d').drawImage(small,0,0)}
 
 async function transmit() {
   if (encrypting) return;
@@ -33,12 +42,13 @@ async function transmit() {
   try {
     const mode = $('colorMode').value;
     if (!packetQueue.length) {
-      const rgba = ctx.getImageData(0,0,64,48).data;
+      const sourceWidth = small.width;
+      const rgba = ctx.getImageData(0,0,sourceWidth,48).data;
       const frameSeq = seq, key = await keyPromise;
       let packets, image;
-      if (mode === 'paired' || mode === 'gray4') {
-        ({packets,image} = await PulseCodec.grid.pairedFrame(rgba,frameSeq,key));
-        if (mode === 'gray4') packets = [packets];
+      if (mode === 'paired' || mode === 'gray4' || mode === 'square') {
+        ({packets,image} = await PulseCodec.grid.pairedFrame(rgba,frameSeq,key,mode === 'square',sourceWidth));
+        if (mode !== 'paired') packets = [packets];
       } else if (mode === 'rgb') {
         packets = await PulseCodec.grid.packets(rgba,frameSeq,key,'rgb');
         image = {seq:frameSeq,w:64,h:48,data:rgba};
@@ -63,6 +73,7 @@ async function transmit() {
         canvas.width = sent.w;
         canvas.height = sent.h;
       }
+      if (canvas.style) canvas.style.aspectRatio = sent.w + ' / ' + sent.h;
       canvas.getContext('2d').putImageData(new ImageData(sent.data,sent.w,sent.h),0,0);
     }
     const now = performance.now();
@@ -71,7 +82,7 @@ async function transmit() {
     const span = now - sentTimes[0];
     const fps = span >= 500 ? ((sentTimes.length - 1) * 1000 / span).toFixed(1) : 'measuring';
     const target = Number($('rate').value) ? $('rate').value + ' fps target' : 'Max display rate';
-    const label = {gray4:'four-level color',paired:'two-grid color',light:'light color',vivid:'balanced color',detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
+    const label = {square:'square color',gray4:'four-level color',paired:'two-grid color',light:'light color',vivid:'balanced color',detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
     const parts = queuedTotal > 1 ? ` | part ${part}/${queuedTotal}` : '';
     $('sentRate').textContent = target;
     $('status').textContent = `Frame ${sent.seq} | ${fps} actual grid fps | ${sent.w}×${sent.h} ${label}${parts}`;

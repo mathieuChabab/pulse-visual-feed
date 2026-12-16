@@ -116,4 +116,21 @@ assert.deepEqual(calibrated.data,paired.image.data);
 g.draw(ctx,[paired.packets[0],nextPair.packets[1]]);
 await assert.rejects(() => g.readFrame(g.read({data:bytes,width:800,height:800}),key,{}),/Image changed/);
 console.log('PASS 48×40 in one four-level grid with simulated angle, nonlinear exposure and uneven lighting');
+
+const squareInput = new Uint8ClampedArray(64 * 48 * 4);
+for (let i = 0; i < 64 * 48; i++) {
+  const x = i % 64;
+  squareInput.set(x < 8 || x >= 56 ? [255,0,0,255] : [0,180,0,255], i * 4);
+}
+const square = await g.pairedFrame(squareInput,209,key,true);
+assert.equal(square.image.bytes,704);
+g.draw(ctx,square.packets);
+const decodedSquare = await g.readFrame(g.read({data:bytes,width:800,height:800}),key,{});
+assert.equal(decodedSquare.w,48);
+assert.equal(decodedSquare.h,48);
+assert.deepEqual(decodedSquare.data,square.image.data);
+for (let i = 0; i < decodedSquare.data.length; i += 4) {
+  assert(decodedSquare.data[i+1] > decodedSquare.data[i] + 100);
+}
+console.log('PASS one four-level grid carries a center-cropped 48×48 square');
 })().catch(e=>{console.error(e);process.exitCode=1});

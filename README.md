@@ -58,3 +58,5 @@ V17 Fast color preserves local brightness detail by storing a separate luminance
 V18 defaults to 36 by 27 Detail color and a 35 grid FPS target. Detail color fits each frame in one grid at 383 bytes by sharing chroma across 9 by 9 blocks. The 32 by 24 Fast color option reuses smaller chroma blocks for finer color detail. Refresh both pages for the new mode.
 
 V22 adds Four-level color at 48×40. The 72×72 grid transmits both authenticated halves at once using four brightness levels per cell. Calibration swatches above and below the grid measure the levels and adapt the thresholds to brightness changes. The sender defaults to 30 grid updates per second. Use the receiver FPS counter to measure completed images. Two-grid color and Light color remain available for comparison.
+
+V23 defaults to Square color at 48×48. A center crop uses the camera’s shorter side and scales it to a square. Each image fits into one calibrated four-level grid. The 48×40 rectangular mode remains available. Refresh both pages for V23.
