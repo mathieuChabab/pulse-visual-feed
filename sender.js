@@ -40,7 +40,7 @@ async function transmit() {
         packets = await PulseCodec.grid.packets(rgba,frameSeq,key,'rgb');
         image = {seq:frameSeq,w:64,h:48,data:rgba};
       } else {
-        const color = mode === 'fast' || mode === 'detail' ? mode : mode === 'color';
+        const color = ['fast','detail','vivid'].includes(mode) ? mode : mode === 'color';
         const frame = await PulseCodec.grid.singleFrame(rgba,frameSeq,key,color);
         packets = [frame.packet];
         image = frame.image;
@@ -68,7 +68,7 @@ async function transmit() {
     const span = now - sentTimes[0];
     const fps = span >= 500 ? ((sentTimes.length - 1) * 1000 / span).toFixed(1) : 'measuring';
     const target = Number($('rate').value) ? $('rate').value + ' fps target' : 'Max display rate';
-    const label = {detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
+    const label = {vivid:'balanced color',detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
     const parts = queuedTotal > 1 ? ` | part ${part}/${queuedTotal}` : '';
     $('sentRate').textContent = target;
     $('status').textContent = `Frame ${sent.seq} | ${fps} actual grid fps | ${sent.w}×${sent.h} ${label}${parts}`;
