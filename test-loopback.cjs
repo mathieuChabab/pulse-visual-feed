@@ -24,14 +24,14 @@ const context = {
   drawImage(video){if(video.srcObject?.getVideoTracks()[0].direction==='user') pixels.fill(173)}
 };
 const node = id => ({
-  value:'', disabled:false, textContent:'', options:[{}], style:{}, id,
+  dataset:{}, addEventListener(){}, value:'', disabled:false, textContent:'', options:[{}], style:{}, id,
   getContext:()=>context, play:async()=>{}, readyState:2, videoWidth:640, videoHeight:480
 });
 const nodes = Object.fromEntries([
   'qr','video','preview','sentPreview','camera','sourceKind','sceneHelp','test','scene',
   'colorMode','pause','transmitter','full','exitFull','rate','status','sentRate',
   'scan-camera','scan-status','scan-start','scan-stop','scan-cameraChoice','scan','output',
-  'stats','dualStatus','startBoth','captureThenScan','stopBoth'
+  'stats','dualStatus','startBoth','captureThenScan','stopBoth','frontOnly','rearOnly','front-view','front-camera-state','rear-camera-state'
 ].map(id=>[id,node(id)]));
 nodes.colorMode.value='detailPalette';
 nodes.scene.value='gradient';
@@ -63,7 +63,11 @@ for (const file of ['receiver.js','sender.js']) {
   await nodes.startBoth.onclick();
   assert.deepEqual(events,['user','environment']);
   assert.match(nodes.dualStatus.textContent,/Both cameras are active/);
+  assert.equal(nodes['front-camera-state'].textContent,'Live');
+  assert.equal(nodes['rear-camera-state'].textContent,'Live');
   front.end();
+  assert.equal(nodes['front-view'].dataset.state,'held');
+  assert.equal(nodes['front-camera-state'].textContent,'Interrupted');
   assert.match(nodes.dualStatus.textContent,/interrupted the front camera/);
   nodes.stopBoth.onclick();
   assert.equal(rear.readyState,'ended');
@@ -86,5 +90,12 @@ for (const file of ['receiver.js','sender.js']) {
   assert.match(nodes.status.textContent,/Held image/);
   nodes.stopBoth.onclick();
   assert.equal(rear.readyState,'ended');
+  await nodes.frontOnly.onclick();
+  assert.equal(nodes['front-camera-state'].textContent,'Live');
+  assert.equal(nodes['rear-camera-state'].textContent,'Off');
+  await nodes.rearOnly.onclick();
+  assert.equal(nodes['front-camera-state'].textContent,'Still image');
+  assert.equal(nodes['rear-camera-state'].textContent,'Live');
+  nodes.stopBoth.onclick();
   console.log('PASS one-page front/rear setup, interrupted camera reporting, and same-phone still fallback');
 })().catch(error=>{console.error(error);process.exitCode=1});

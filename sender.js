@@ -5,6 +5,7 @@ let encrypting=false,keyPromise=null,nextSend=0,sentTimes=[],packetQueue=[],queu
 let stream=null,seq=0,running=true,last=0,origin=performance.now();
 const loopback = document.body?.dataset.loopback === 'true';
 let frozenSource=false,frozenGridReady=false,cameraRevision=0;
+let refreshCameraViews=()=>{};
 
 function resetTransfer(){packetQueue=[];frozenGridReady=false;sourceRevision++}
 function stop(hold=false) {
@@ -16,6 +17,7 @@ function stop(hold=false) {
   $('video').srcObject=null;
   $('camera').textContent='Use camera';
   $('sourceKind').textContent=frozenSource?'Captured front image':'Test scene';
+  refreshCameraViews();
 }
 
 async function startCamera() {
@@ -46,6 +48,7 @@ async function startCamera() {
     button.textContent='Stop camera';
     $('sourceKind').textContent=loopback?'Front camera':'Webcam';
     $('sceneHelp').textContent='The transmitted preview shows the detail encoded by the grid.';
+    refreshCameraViews();
     return true;
   } catch(error) {
     incoming?.getTracks().forEach(track=>track.stop());
@@ -68,16 +71,25 @@ function setupLoopback() {
   $('sceneHelp').textContent='The rear camera reads the grid on your mirrored TV.';
   const rear=$('scan-camera');
   const notice=$('dualStatus');
-  const actions=[$('startBoth'),$('captureThenScan'),$('stopBoth')];
+  const actions=['startBoth','frontOnly','rearOnly','captureThenScan','stopBoth'].map($);
   const frontTrack=()=>stream?.getVideoTracks()[0];
   const rearTrack=()=>rear.srcObject?.getVideoTracks()[0];
   const active=track=>track?.readyState==='live'&&!track.muted;
   const watched=new WeakSet();
   let dualRequested=false;
 
+  function trackLabel(track) {
+    if (!track) return 'Off';
+    if (track.readyState==='ended') return 'Interrupted';
+    return track.muted ? 'Paused' : 'Live';
+  }
+
   function describeCameras() {
-    if (!dualRequested) return;
     const front=active(frontTrack()), back=active(rearTrack());
+    $('front-view').dataset.state=front ? 'live' : frozenSource || frontTrack() ? 'held' : 'off';
+    $('front-camera-state').textContent=frozenSource ? 'Still image' : trackLabel(frontTrack());
+    $('rear-camera-state').textContent=trackLabel(rearTrack());
+    if (!dualRequested) return;
     if (front&&back) notice.textContent='Both cameras are active. Aim the rear camera at the mirrored grid.';
     else if (back) notice.textContent='The browser interrupted the front camera. Use Capture then scan to test with a still image.';
     else if (front) notice.textContent='The rear camera could not stay active. '+$('scan-status').textContent;
@@ -92,11 +104,19 @@ function setupLoopback() {
     }
   }
 
+  refreshCameraViews=()=>{
+    watchCameras();
+    describeCameras();
+  };
+  for (const video of [$('video'),rear]) {
+    for (const event of ['playing','emptied']) video.addEventListener(event,refreshCameraViews);
+  }
+
   async function run(action) {
     actions.forEach(button=>{button.disabled=true});
     try { await action(); }
     catch (error) { notice.textContent=error.message; }
-    finally { actions.forEach(button=>{button.disabled=false}); }
+    finally { refreshCameraViews(); actions.forEach(button=>{button.disabled=false}); }
   }
 
   $('startBoth').onclick=()=>run(async()=>{
@@ -109,6 +129,23 @@ function setupLoopback() {
     dualRequested=true;
     watchCameras();
     describeCameras();
+  });
+
+  $('frontOnly').onclick=()=>run(async()=>{
+    dualRequested=false;
+    $('scan-stop').onclick();
+    stop();
+    notice.textContent=await startCamera() ? 'Front camera is live. Rear camera is off.' : $('sceneHelp').textContent;
+  });
+
+  $('rearOnly').onclick=()=>run(async()=>{
+    dualRequested=false;
+    const video=$('video');
+    const canHold=frozenSource || (active(frontTrack()) && video.readyState>=2 && video.videoWidth>0);
+    if (canHold && !frozenSource) source(performance.now());
+    stop(canHold);
+    await $('scan-start').onclick();
+    notice.textContent=active(rearTrack()) ? 'Rear camera is live. Aim it at the grid on the TV.' : $('scan-status').textContent;
   });
 
   $('captureThenScan').onclick=()=>run(async()=>{
@@ -136,6 +173,7 @@ function setupLoopback() {
     $('scan-stop').onclick();
     stop();
     notice.textContent='Both cameras stopped.';
+    refreshCameraViews();
   };
 }
 

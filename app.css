@@ -51,14 +51,41 @@
 .sender-focus .sender-exit,.sender-stage:fullscreen .sender-exit{display:block;right:12px}
 @media(max-width:600px){.sender-settings{grid-template-columns:1fr}.sender-info{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}.sender-details h1{font-size:22px}}
 
-/* Same-phone loopback puts the rear view and decoded output beside the mirrored grid. */
-.loopback-views,.loopback-controls{display:none}
-.sender-page[data-loopback="true"] .sender-source{display:none}
-.sender-page[data-loopback="true"] .sender-stage{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+/* Keep the square carrier intact and show camera status beside each preview. */
+.loopback-views,.loopback-controls,.loopback-camera-label,.front-media video{display:none}
+.sender-page[data-loopback="true"] .sender-stage{
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-rows:minmax(0,1fr) auto;
+  grid-template-areas:"grid grid grid" "front rear received";
+  align-items:end;
+  padding-top:max(8px,env(safe-area-inset-top));
+  padding-bottom:max(40px,env(safe-area-inset-bottom));
+}
+.sender-page[data-loopback="true"] .sender-grid{grid-area:grid;align-self:center}
+.sender-page[data-loopback="true"] .sender-source{grid-area:front;display:block;justify-self:stretch;width:100%}
 .sender-page[data-loopback="true"] .loopback-controls{display:block}
-.sender-page[data-loopback="true"] .loopback-views{display:grid;gap:8px;min-width:0}
-.loopback-views section{min-width:0}
-.loopback-views h2{font-size:12px;margin:0 0 4px;color:#abbcd3}
-.loopback-media{height:min(24dvh,26vw);min-height:0;background:#000;overflow:hidden;border-radius:5px}
-.loopback-media video,.loopback-media canvas.output{display:block;width:100%;height:100%;max-width:none;aspect-ratio:auto;object-fit:contain}
+.sender-page[data-loopback="true"] .loopback-views{display:contents}
+.sender-page[data-loopback="true"] .loopback-rear{grid-area:rear}
+.sender-page[data-loopback="true"] .loopback-output{grid-area:received}
+.sender-page[data-loopback="true"] #qr{width:min(100%,calc(76svh - 74px));aspect-ratio:1}
+.sender-page[data-loopback="true"] .loopback-camera-label{display:block}
+.loopback-views section,.front-media{min-width:0;width:100%}
+.loopback-views h2,.loopback-camera-label{font-size:12px;line-height:1.3;margin:0 0 4px;color:#abbcd3}
+.loopback-views h2 span,.loopback-camera-label span{display:inline-block;color:#7ce5bc;font-size:10px;font-weight:400}
+.loopback-media,.sender-page[data-loopback="true"] .front-media{height:min(22svh,26vw);background:#000;overflow:hidden;border-radius:5px}
+.loopback-media video,.loopback-media canvas.output,.sender-page[data-loopback="true"] .front-media video,.sender-page[data-loopback="true"] .front-media canvas.output{width:100%;height:100%;max-width:none;aspect-ratio:auto;object-fit:contain}
+.loopback-media video,.loopback-media canvas.output{display:block}
+.sender-page[data-loopback="true"] .front-media #preview{display:none;max-height:none}
+.sender-page[data-loopback="true"] #front-view[data-state="live"] video{display:block}
+.sender-page[data-loopback="true"] #front-view[data-state="held"] #preview{display:block}
 .loopback-controls #stats{color:#abbcd3}
+@media(orientation:landscape){
+  .sender-page[data-loopback="true"] .sender-stage{
+    grid-template-columns:minmax(0,1.6fr) repeat(2,minmax(0,1fr));
+    grid-template-rows:repeat(2,minmax(0,1fr));
+    grid-template-areas:"grid front rear" "grid received received";
+    align-items:center;
+  }
+  .sender-page[data-loopback="true"] #qr{width:min(100%,calc(100svh - 52px))}
+  .sender-page[data-loopback="true"] .loopback-media,.sender-page[data-loopback="true"] .front-media{height:min(31svh,23vw)}
+}

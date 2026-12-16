@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Pulse Sender</title>
-  <link rel="stylesheet" href="app.css?v=32">
+  <link rel="stylesheet" href="app.css?v=33">
 </head>
 <body class="sender-page">
   <script>
@@ -12,18 +12,22 @@
   </script>
   <main>
     <div id="transmitter" class="sender-stage" aria-label="Pulse transmission display">
-      <section class="sender-source" aria-label="Live camera or test scene">
-        <canvas id="preview" class="output" width="64" height="48" aria-label="Live source preview"></canvas>
+      <section id="front-view" class="sender-source" aria-label="Front camera or test scene">
+        <h2 class="loopback-camera-label">Front camera <span id="front-camera-state">Off</span></h2>
+        <div class="front-media">
+          <canvas id="preview" class="output" width="64" height="48" aria-label="Source image preview"></canvas>
+          <video id="video" autoplay muted playsinline aria-label="Live front camera"></video>
+        </div>
       </section>
       <section class="sender-grid" aria-label="Optical grid">
         <canvas id="qr" width="800" height="800" aria-label="Optical grid to scan with Pulse"></canvas>
       </section>
-      <div class="loopback-views" aria-label="Rear camera and received image">
-        <section>
-          <h2>Rear camera</h2>
+      <div class="loopback-views">
+        <section class="loopback-rear">
+          <h2>Rear camera <span id="rear-camera-state">Off</span></h2>
           <div class="loopback-media"><video id="scan-camera" autoplay muted playsinline aria-label="Rear camera aimed at the TV"></video></div>
         </section>
-        <section>
+        <section class="loopback-output">
           <h2>Received video</h2>
           <div class="loopback-media"><canvas id="output" class="output" width="64" height="48" aria-label="Video decoded from the TV"></canvas></div>
         </section>
@@ -34,11 +38,13 @@
     <section id="sender-details" class="sender-details">
       <header class="receiver-topbar">
         <h1>Pulse sender</h1>
-        <span class="version-badge">V32</span>
+        <span class="version-badge">V33</span>
       </header>
       <section class="loopback-controls" aria-label="One-phone camera controls">
         <div class="sender-controls">
           <button id="startBoth" class="primary">Start both cameras</button>
+          <button id="frontOnly">Front only</button>
+          <button id="rearOnly">Rear only</button>
           <button id="captureThenScan">Capture then scan</button>
           <button id="stopBoth">Stop both cameras</button>
         </div>
@@ -82,10 +88,9 @@
       </div>
     </section>
     <canvas id="scan" hidden></canvas>
-    <video id="video" autoplay muted playsinline hidden></video>
   </main>
-  <script src="codec.js?v=32"></script>
-  <script type="module" src="receiver.js?v=32"></script>
-  <script type="module" src="sender.js?v=32"></script>
+  <script src="codec.js?v=33"></script>
+  <script type="module" src="receiver.js?v=33"></script>
+  <script type="module" src="sender.js?v=33"></script>
 </body>
 </html>
