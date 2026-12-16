@@ -14,7 +14,6 @@ final class MultiCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
     private var frontOutput: AVCaptureVideoDataOutput?
     private var rearOutput: AVCaptureVideoDataOutput?
     private var orientation: AVCaptureVideoOrientation = .portrait
-    private var lastFrameTime: [String: Double] = [:]
 
     private let lock = NSLock()
     private var mailbox: [String: String] = [:]
@@ -101,7 +100,6 @@ final class MultiCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         session = nil
         frontOutput = nil
         rearOutput = nil
-        lastFrameTime.removeAll()
         lock.lock()
         running = false
         mailbox.removeAll()
@@ -126,7 +124,7 @@ final class MultiCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         defer { capture.commitConfiguration() }
         let frontFeed = try addCamera(front, width: 640, to: capture)
         let rearFeed = try addCamera(rear, width: 1280, to: capture)
-        if capture.hardwareCost > 1 {
+        if capture.hardwareCost > 1 && CMVideoFormatDescriptionGetDimensions(rear.activeFormat.formatDescription).width > 640 {
             try setFormat(rear, width: 640)
         }
         guard capture.hardwareCost <= 1 else { throw CaptureFailure.cost }
@@ -137,15 +135,16 @@ final class MultiCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
 
     private func setFormat(_ device: AVCaptureDevice, width target: Int32) throws {
         let formats = device.formats.filter {
-            let size = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
-            return $0.isMultiCamSupported && size.width <= target &&
+            $0.isMultiCamSupported &&
                 $0.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= 30 && $0.maxFrameRate >= 30 }
         }
-        guard let format = formats.max(by: {
-            let a = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
-            let b = CMVideoFormatDescriptionGetDimensions($1.formatDescription)
-            return Int(a.width)*Int(a.height) < Int(b.width)*Int(b.height)
-        }) else { throw CaptureFailure.configuration }
+        let byWidth = formats.sorted {
+            CMVideoFormatDescriptionGetDimensions($0.formatDescription).width <
+                CMVideoFormatDescriptionGetDimensions($1.formatDescription).width
+        }
+        guard let format = byWidth.last(where: {
+            CMVideoFormatDescriptionGetDimensions($0.formatDescription).width <= target
+        }) ?? byWidth.first else { throw CaptureFailure.configuration }
         try device.lockForConfiguration()
         defer { device.unlockForConfiguration() }
         device.activeFormat = format
@@ -188,11 +187,7 @@ final class MultiCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         else if output === rearOutput { camera = "rear" }
         else { return }
 
-        let time = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
-        let minimumGap = camera == "front" ? 1.0/20 : 1.0/30
-        if let previous = lastFrameTime[camera], time >= previous && time - previous < minimumGap - 0.002 { return }
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        lastFrameTime[camera] = time
 
         let image = CIImage(cvPixelBuffer: buffer)
         let maximum: CGFloat = camera == "front" ? 320 : 960
