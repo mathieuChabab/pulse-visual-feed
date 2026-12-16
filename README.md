@@ -68,3 +68,5 @@ V25 adds Square Full RGB as an optional 48 by 48 mode. It preserves each cropped
 V26 defaults to Square RGB palette at 48 by 48. Each 12 by 12 tile gets four RGB565 colors chosen from the source, and each pixel carries its own two-bit palette index. The 704-byte image fits in one calibrated four-level grid. The exact Square Full RGB option remains available for comparison. Refresh both pages.
 
 V27 runs receiving work on fresh video frame callbacks where supported, with animation-frame polling as a fallback. It samples cell centers first and retries with three samples per cell when needed. Error correction avoids per-byte allocations, and the received FPS counter includes recent time spent holding an image. The 48 by 48 palette, grid, and 30 FPS send target are unchanged. Refresh both pages.
+
+V28 restores the V26 camera scheduling, marker tracking, three-sample grid scan, and decoder after a V27 detection regression on the iPhone. The 48 by 48 Square RGB palette mode and its wire format remain supported. Refresh both pages.

@@ -178,21 +178,4 @@ assert.equal(paletteDecoded.w,48);
 assert.equal(paletteDecoded.h,48);
 assert.deepEqual(paletteDecoded.data,palettePattern);
 console.log('PASS 48×48 square palette preserves single-pixel color placement in one calibrated grid');
-
-const cleanTracker = {};
-const cleanFast = await g.readCameraFrame({data:bytes,width:800,height:800},key,{},cleanTracker);
-assert.deepEqual(cleanFast.frame.data,palettePattern);
-assert.equal(cleanTracker.robustFrames,undefined);
-const centerNoise = bytes.slice();
-for (let row=0;row<72;row++) for (let col=0;col<72;col++) {
-  const x = Math.round(76+(col+.5)*9), y = Math.round(76+(row+.5)*9);
-  const i = (y*800+x)*4, level = centerNoise[i];
-  const noisyLevel = level === 255 ? 170 : level + 85;
-  centerNoise.set([noisyLevel,noisyLevel,noisyLevel],i);
-}
-const retryTracker = {};
-const recovered = await g.readCameraFrame({data:centerNoise,width:800,height:800},key,{},retryTracker);
-assert.deepEqual(recovered.frame.data,palettePattern);
-assert.equal(retryTracker.robustFrames,4);
-console.log('PASS quick center scan and calibrated fallback when cell centers are noisy');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -172,26 +172,7 @@ async function encrypt(rgba,seq,k,color=false){return seal(prepare(rgba,seq,colo
 async function seal(plain,k){const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:AAD},k,plain)),packet=new Uint8Array(LENGTH);packet.set(iv);packet.set(cipher,12);return packet}
 async function decrypt(packet,k){if(packet.length!==LENGTH)throw Error('Incomplete frame');let plain;try{plain=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:packet.slice(0,12),additionalData:AAD},k,packet.slice(12)))}catch{throw Error('Frame unreadable - hold steady')};return restore(plain)}
 function encode(packet){const bits=new Uint8Array(N*N);for(let i=0;i<packet.length;i++){const word=new Uint8Array(13);DATA.forEach((p,b)=>word[p]=(packet[i]>>(7-b))&1);for(const parity of [1,2,4,8])for(let p=1;p<=12;p++)if(p&parity)word[parity]^=word[p];for(let p=1;p<=12;p++)bits[(p-1)*LENGTH+i]=word[p]}return bits}
-const correctionMasks = new Uint8Array(13);
-DATA.forEach((position, index) => { correctionMasks[position] = 1 << (7 - index); });
-
-function decode(bits) {
-  const packet = new Uint8Array(LENGTH);
-  let corrected = 0;
-  for (let i = 0; i < LENGTH; i++) {
-    let syndrome = 0, value = 0;
-    for (let p = 1, cell = i; p <= 12; p++, cell += LENGTH) {
-      if (bits[cell]) {
-        syndrome ^= p;
-        value |= correctionMasks[p];
-      }
-    }
-    if (syndrome > 12) throw Error('Grid blurred - hold steady');
-    if (syndrome) corrected++;
-    packet[i] = value ^ correctionMasks[syndrome];
-  }
-  return {packet,corrected};
-}
+function decode(bits){const packet=new Uint8Array(LENGTH);let corrected=0;for(let i=0;i<LENGTH;i++){const word=new Uint8Array(13);let syndrome=0;for(let p=1;p<=12;p++){word[p]=bits[(p-1)*LENGTH+i];if(word[p])syndrome^=p}if(syndrome){if(syndrome>12)throw Error('Grid blurred - hold steady');word[syndrome]^=1;corrected++}DATA.forEach(p=>packet[i]=(packet[i]<<1)|word[p])}return {packet,corrected}}
 // Gray ordering makes adjacent brightness errors flip only one of the two bits.
 const graySymbols = [0, 1, 3, 2];
 const grayPaint = ['black', '#555555', '#aaaaaa', 'white'];
@@ -244,9 +225,8 @@ function refine(image,points){return points.map((point,index)=>{const label=[1,2
 function markers(image,prior){if(prior){try{return refine(image,prior)}catch{}}const step=3,w=Math.floor(image.width/step),h=Math.floor(image.height/step),labels=new Uint8Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const j=((y*step+1)*image.width+x*step+1)*4,r=image.data[j],g=image.data[j+1],b=image.data[j+2];labels[y*w+x]=classify(r,g,b)}
  const best=Array(4).fill(null),visited=new Uint8Array(labels.length),queue=new Int32Array(labels.length);for(let i=0;i<labels.length;i++){const label=labels[i];if(!label||visited[i])continue;let head=0,tail=1,sumX=0,sumY=0,minX=w,maxX=0,minY=h,maxY=0;queue[0]=i;visited[i]=1;while(head<tail){const p=queue[head++],x=p%w,y=Math.floor(p/w);sumX+=x;sumY+=y;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);for(const q of [x>0?p-1:-1,x+1<w?p+1:-1,y>0?p-w:-1,y+1<h?p+w:-1])if(q>=0&&!visited[q]&&labels[q]===label){visited[q]=1;queue[tail++]=q}}const bw=maxX-minX+1,bh=maxY-minY+1;if(tail>=9&&bw/bh>.45&&bw/bh<2.2&&tail/(bw*bh)>.55&&(!best[label-1]||tail>best[label-1].area))best[label-1]={x:sumX/tail*step+1.5,y:sumY/tail*step+1.5,area:tail}}
  if(best.some(p=>!p))throw Error('Fit all four colored corners in view');return refine(image,[best[0],best[1],best[3],best[2]])}
-function read(image, tracker, sampling = {}) {
-  const corners = sampling.corners ?? markers(image, tracker?.corners);
-  sampling.corners = corners;
+function read(image, tracker) {
+  const corners = markers(image, tracker?.corners);
   if (tracker) tracker.corners = corners;
   const map = root.PulseCodec.project(corners);
   let area = 0;
@@ -285,7 +265,7 @@ function read(image, tracker, sampling = {}) {
       ((v + top[i+1]) * (1 - fraction) + (bottom[i] + bottom[i+1]) * fraction) / 2) : null;
     for (let col = 0; col < N; col++) {
       const x = START + (col + .5) * CELL, i = row * N + col;
-      const value = sampling.centerOnly ? shade(x,y) : (shade(x-1,y) + shade(x,y) + shade(x+1,y)) / 3;
+      const value = (shade(x-1,y) + shade(x,y) + shade(x+1,y)) / 3;
       if (thresholds) {
         const level = value < thresholds[0] ? 0 : value < thresholds[1] ? 1 : value < thresholds[2] ? 2 : 3;
         const symbol = graySymbols[level];
@@ -312,22 +292,6 @@ async function readFrame(result, key, state) {
   }
   assemble(state, upper);
   return assemble(state, lower);
-}
-
-async function readCameraFrame(image, key, state, tracker) {
-  const sampling = {centerOnly: !tracker.robustFrames};
-  if (tracker.robustFrames) tracker.robustFrames--;
-  try {
-    const result = read(image,tracker,sampling);
-    return {frame:await readFrame(result,key,state), corrected:result.corrected};
-  } catch (error) {
-    if (!sampling.centerOnly || !sampling.corners) throw error;
-    // Reuse the geometry from this camera frame on the more careful pass.
-    tracker.robustFrames = 4;
-    sampling.centerOnly = false;
-    const result = read(image,tracker,sampling);
-    return {frame:await readFrame(result,key,state), corrected:result.corrected};
-  }
 }
 
 async function sealPart(payload, seq, part, total, encoding, key) {
@@ -546,5 +510,5 @@ async function singleFrame(rgba,seq,k,color) {
   const plain = prepare(rgba,seq,color);
   return {packet:await seal(plain,k), image:restore(plain)};
 }
-root.PulseCodec.grid={readCameraFrame,paletteRGBFrame,squareRGBFrame,readFrame,pairedFrame,singleFrame,packets,assemble,preview,DEV_KEY,randomKey,key,encrypt,decrypt,encode,decode,draw,read};
+root.PulseCodec.grid={paletteRGBFrame,squareRGBFrame,readFrame,pairedFrame,singleFrame,packets,assemble,preview,DEV_KEY,randomKey,key,encrypt,decrypt,encode,decode,draw,read};
 })(typeof globalThis!=='undefined'?globalThis:this);
