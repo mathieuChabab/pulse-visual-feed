@@ -4,9 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Pulse Sender</title>
-  <link rel="stylesheet" href="app.css?v=31">
+  <link rel="stylesheet" href="app.css?v=32">
 </head>
 <body class="sender-page">
+  <script>
+    if (new URLSearchParams(location.search).has('loopback')) document.body.dataset.loopback = 'true';
+  </script>
   <main>
     <div id="transmitter" class="sender-stage" aria-label="Pulse transmission display">
       <section class="sender-source" aria-label="Live camera or test scene">
@@ -15,14 +18,39 @@
       <section class="sender-grid" aria-label="Optical grid">
         <canvas id="qr" width="800" height="800" aria-label="Optical grid to scan with Pulse"></canvas>
       </section>
+      <div class="loopback-views" aria-label="Rear camera and received image">
+        <section>
+          <h2>Rear camera</h2>
+          <div class="loopback-media"><video id="scan-camera" autoplay muted playsinline aria-label="Rear camera aimed at the TV"></video></div>
+        </section>
+        <section>
+          <h2>Received video</h2>
+          <div class="loopback-media"><canvas id="output" class="output" width="64" height="48" aria-label="Video decoded from the TV"></canvas></div>
+        </section>
+      </div>
       <a class="sender-details-link" href="#sender-details">Controls ↓</a>
       <button id="exitFull" class="sender-exit" type="button">Exit full screen</button>
     </div>
     <section id="sender-details" class="sender-details">
       <header class="receiver-topbar">
         <h1>Pulse sender</h1>
-        <span class="version-badge">V31</span>
+        <span class="version-badge">V32</span>
       </header>
+      <section class="loopback-controls" aria-label="One-phone camera controls">
+        <div class="sender-controls">
+          <button id="startBoth" class="primary">Start both cameras</button>
+          <button id="captureThenScan">Capture then scan</button>
+          <button id="stopBoth">Stop both cameras</button>
+        </div>
+        <p class="small" id="dualStatus" role="status">Mirror this page to the TV. Start both cameras, then aim this phone’s rear camera at the TV grid.</p>
+        <p class="small" id="scan-status" role="status">Rear camera stopped.</p>
+        <p class="small" id="stats">No frames received</p>
+        <div hidden>
+          <button id="scan-start" type="button">Start rear camera</button>
+          <button id="scan-stop" type="button">Stop rear camera</button>
+          <select id="scan-cameraChoice" aria-label="Rear camera"><option value="">Rear camera</option></select>
+        </div>
+      </section>
       <div class="sender-controls">
         <button id="camera" class="primary">Use camera</button>
         <button id="test">Timer test</button>
@@ -46,15 +74,18 @@
           <p class="dev-note">Developer mode · no privacy protection</p>
           <nav class="sender-links" aria-label="Pulse pages">
             <a href="setup.html">Setup</a>
+            <a href="?loopback=1">One-phone mode</a>
             <a href="receiver.html">Open receiver</a>
             <a href="#transmitter">Back to grid</a>
           </nav>
         </section>
       </div>
     </section>
+    <canvas id="scan" hidden></canvas>
     <video id="video" autoplay muted playsinline hidden></video>
   </main>
-  <script src="codec.js?v=31"></script>
-  <script src="sender.js?v=31"></script>
+  <script src="codec.js?v=32"></script>
+  <script type="module" src="receiver.js?v=32"></script>
+  <script type="module" src="sender.js?v=32"></script>
 </body>
 </html>

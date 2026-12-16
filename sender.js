@@ -3,9 +3,144 @@ const $=id=>document.getElementById(id),small=document.createElement('canvas'),c
 small.width=64;small.height=48;
 let encrypting=false,keyPromise=null,nextSend=0,sentTimes=[],packetQueue=[],queuedImage=null,queuedTotal=0,sourceRevision=0;
 let stream=null,seq=0,running=true,last=0,origin=performance.now();
-function resetTransfer(){packetQueue=[];sourceRevision++}
-function stop(){resetTransfer();stream?.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('camera').textContent='Use camera';$('sourceKind').textContent='Test scene'}
-$('camera').onclick=async()=>{if(stream){stop();return}let incoming;try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Open the sender on trusted HTTPS on your phone, or localhost on the desktop');$('camera').disabled=true;$('camera').textContent='Opening camera...';incoming=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}},audio:false});$('video').srcObject=incoming;await $('video').play();stream=incoming;resetTransfer();$('camera').textContent='Stop camera';$('sourceKind').textContent='Webcam';$('sceneHelp').textContent='Live webcam is being transmitted. Both previews show the camera: the transmitted preview shows the detail that actually fits. Choose a test scene to switch back.'}catch(e){incoming?.getTracks().forEach(t=>t.stop());stop();$('sceneHelp').textContent='Webcam: '+e.message}finally{$('camera').disabled=false}};
+const loopback = document.body?.dataset.loopback === 'true';
+let frozenSource=false,frozenGridReady=false,cameraRevision=0;
+
+function resetTransfer(){packetQueue=[];frozenGridReady=false;sourceRevision++}
+function stop(hold=false) {
+  cameraRevision++;
+  frozenSource=hold === true;
+  resetTransfer();
+  stream?.getTracks().forEach(track=>track.stop());
+  stream=null;
+  $('video').srcObject=null;
+  $('camera').textContent='Use camera';
+  $('sourceKind').textContent=frozenSource?'Captured front image':'Test scene';
+}
+
+async function startCamera() {
+  const button=$('camera');
+  if (button.disabled) return false;
+  const revision=++cameraRevision;
+  let incoming;
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw Error('Open the sender on trusted HTTPS on your phone, or localhost on the desktop');
+    button.disabled=true;
+    button.textContent='Opening camera...';
+    const video={width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}};
+    if (loopback) video.facingMode={exact:'user'};
+    incoming=await navigator.mediaDevices.getUserMedia({video,audio:false});
+    if (revision!==cameraRevision) {
+      incoming.getTracks().forEach(track=>track.stop());
+      return false;
+    }
+    $('video').srcObject=incoming;
+    await $('video').play();
+    if (revision!==cameraRevision) {
+      incoming.getTracks().forEach(track=>track.stop());
+      return false;
+    }
+    stream=incoming;
+    frozenSource=false;
+    resetTransfer();
+    button.textContent='Stop camera';
+    $('sourceKind').textContent=loopback?'Front camera':'Webcam';
+    $('sceneHelp').textContent='The transmitted preview shows the detail encoded by the grid.';
+    return true;
+  } catch(error) {
+    incoming?.getTracks().forEach(track=>track.stop());
+    if (revision===cameraRevision) {
+      stop();
+      $('sceneHelp').textContent='Camera: '+error.message;
+    }
+    return false;
+  } finally {
+    button.disabled=false;
+  }
+}
+
+$('camera').onclick=async()=>{
+  if (stream) { stop(); return; }
+  await startCamera();
+};
+
+function setupLoopback() {
+  $('sceneHelp').textContent='The rear camera reads the grid on your mirrored TV.';
+  const rear=$('scan-camera');
+  const notice=$('dualStatus');
+  const actions=[$('startBoth'),$('captureThenScan'),$('stopBoth')];
+  const frontTrack=()=>stream?.getVideoTracks()[0];
+  const rearTrack=()=>rear.srcObject?.getVideoTracks()[0];
+  const active=track=>track?.readyState==='live'&&!track.muted;
+  const watched=new WeakSet();
+  let dualRequested=false;
+
+  function describeCameras() {
+    if (!dualRequested) return;
+    const front=active(frontTrack()), back=active(rearTrack());
+    if (front&&back) notice.textContent='Both cameras are active. Aim the rear camera at the mirrored grid.';
+    else if (back) notice.textContent='The browser interrupted the front camera. Use Capture then scan to test with a still image.';
+    else if (front) notice.textContent='The rear camera could not stay active. '+$('scan-status').textContent;
+    else notice.textContent='Both camera streams are unavailable. Check camera permission and try again.';
+  }
+
+  function watchCameras() {
+    for (const track of [frontTrack(),rearTrack()]) {
+      if (!track || watched.has(track)) continue;
+      watched.add(track);
+      for (const event of ['mute','unmute','ended']) track.addEventListener(event,describeCameras);
+    }
+  }
+
+  async function run(action) {
+    actions.forEach(button=>{button.disabled=true});
+    try { await action(); }
+    catch (error) { notice.textContent=error.message; }
+    finally { actions.forEach(button=>{button.disabled=false}); }
+  }
+
+  $('startBoth').onclick=()=>run(async()=>{
+    dualRequested=false;
+    $('scan-stop').onclick();
+    stop();
+    notice.textContent='Opening the front and rear cameras…';
+    if (!await startCamera()) { notice.textContent=$('sceneHelp').textContent; return; }
+    await $('scan-start').onclick();
+    dualRequested=true;
+    watchCameras();
+    describeCameras();
+  });
+
+  $('captureThenScan').onclick=()=>run(async()=>{
+    dualRequested=false;
+    $('scan-stop').onclick();
+    if (!active(frontTrack())) {
+      stop();
+      if (!await startCamera()) { notice.textContent=$('sceneHelp').textContent; return; }
+    }
+    const video=$('video');
+    if (video.readyState<2 || !video.videoWidth) {
+      notice.textContent='The front camera is warming up. Tap Capture then scan again when the preview appears.';
+      return;
+    }
+    source(performance.now());
+    stop(true);
+    await $('scan-start').onclick();
+    notice.textContent=active(rearTrack())
+      ? 'Front image held. Aim the rear camera at the TV grid to decode it.'
+      : 'Front image held. '+$('scan-status').textContent;
+  });
+
+  $('stopBoth').onclick=()=>{
+    dualRequested=false;
+    $('scan-stop').onclick();
+    stop();
+    notice.textContent='Both cameras stopped.';
+  };
+}
+
+if(loopback)setupLoopback();
+
 $('test').onclick=()=>{stop();$('scene').value='timer';updateSceneHelp()};
 $('scene').onchange=()=>{stop();updateSceneHelp()};$('colorMode').onchange=resetTransfer;
 function updateSceneHelp(){$('sceneHelp').textContent=$('scene').value==='timer'?'Timer: minutes:seconds.tenths above the frame number. Photograph both screens together to compare delay.':'The live animation is sent as encrypted pixel-grid frames. Choose another scene from the controls below.'}
@@ -47,6 +182,8 @@ for(let y=0;y<48;y++)for(let x=0;x<64;x++){if(mode==='gradient'){ctx.fillStyle=`
 }
 function source(t){
   const video = $('video');
+  const track=loopback ? stream?.getVideoTracks()[0] : null;
+  if (frozenSource || (track && (track.muted || track.readyState==='ended'))) return;
   const webcam = stream && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0;
   const square = webcam && ['square','fineColor','squareRGB','paletteRGB','detailPalette'].includes($('colorMode').value);
   const detail = square && $('colorMode').value === 'detailPalette';
@@ -93,6 +230,7 @@ async function transmit() {
     }
     const part = queuedTotal - packetQueue.length + 1;
     PulseCodec.grid.draw(display,packetQueue.shift());
+    if (frozenSource && queuedTotal===1) frozenGridReady=true;
 
     const sent = queuedImage;
     if (part === 1) {
@@ -113,7 +251,9 @@ async function transmit() {
     const label = {detailPalette:'detail RGB palette',paletteRGB:'square RGB palette',squareRGB:'square full RGB',fineColor:'richer square color',square:'square color',gray4:'four-level color',paired:'two-grid color',light:'light color',vivid:'balanced color',detail:'detail color',fast:'fast color',rgb:'full RGB',color:'8 colors',mono:'mono'}[mode];
     const parts = queuedTotal > 1 ? ` | part ${part}/${queuedTotal}` : '';
     $('sentRate').textContent = target;
-    $('status').textContent = `Frame ${sent.seq} | ${fps} actual grid fps | ${sent.w}×${sent.h} ${label}${parts}`;
+    $('status').textContent = frozenGridReady
+      ? `Held image | ${sent.w}×${sent.h} ${label}`
+      : `Frame ${sent.seq} | ${fps} actual grid fps | ${sent.w}×${sent.h} ${label}${parts}`;
   } catch(e) {
     $('status').textContent = e.message;
   } finally {
@@ -122,5 +262,5 @@ async function transmit() {
 }
 keyPromise=PulseCodec.grid.key(PulseCodec.grid.DEV_KEY);
 $('rate').onchange=()=>{nextSend=0;sentTimes=[]};
-function tick(t){try{const rate=Number($('rate').value),period=rate>0?1000/rate:0,due=running&&!encrypting&&t+.01>=nextSend;if(due)seq++;source(t);if(due){nextSend=period?(nextSend===0?t+period:Math.max(nextSend+period,t)):t;transmit()}}catch(e){$('status').textContent='Rendering error: '+e.message}finally{requestAnimationFrame(tick)}}window.addEventListener('pagehide',stop);requestAnimationFrame(tick);
-window.addEventListener('load',()=>{$('camera').onclick()});
+function tick(t){try{const rate=Number($('rate').value),period=rate>0?1000/rate:0,due=running&&!encrypting&&!frozenGridReady&&t+.01>=nextSend;if(due)seq++;source(t);if(due){nextSend=period?(nextSend===0?t+period:Math.max(nextSend+period,t)):t;transmit()}}catch(e){$('status').textContent='Rendering error: '+e.message}finally{requestAnimationFrame(tick)}}window.addEventListener('pagehide',stop);requestAnimationFrame(tick);
+if (!loopback) window.addEventListener('load',()=>{$('camera').onclick()});

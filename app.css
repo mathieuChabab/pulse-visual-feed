@@ -50,3 +50,15 @@
 .sender-focus .sender-details-link,.sender-stage:fullscreen .sender-details-link{display:none}
 .sender-focus .sender-exit,.sender-stage:fullscreen .sender-exit{display:block;right:12px}
 @media(max-width:600px){.sender-settings{grid-template-columns:1fr}.sender-info{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}.sender-details h1{font-size:22px}}
+
+/* Same-phone loopback puts the rear view and decoded output beside the mirrored grid. */
+.loopback-views,.loopback-controls{display:none}
+.sender-page[data-loopback="true"] .sender-source{display:none}
+.sender-page[data-loopback="true"] .sender-stage{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.sender-page[data-loopback="true"] .loopback-controls{display:block}
+.sender-page[data-loopback="true"] .loopback-views{display:grid;gap:8px;min-width:0}
+.loopback-views section{min-width:0}
+.loopback-views h2{font-size:12px;margin:0 0 4px;color:#abbcd3}
+.loopback-media{height:min(24dvh,26vw);min-height:0;background:#000;overflow:hidden;border-radius:5px}
+.loopback-media video,.loopback-media canvas.output{display:block;width:100%;height:100%;max-width:none;aspect-ratio:auto;object-fit:contain}
+.loopback-controls #stats{color:#abbcd3}
