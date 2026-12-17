@@ -26,7 +26,9 @@ jobs:
         run: |
           mkdir site
           cp sender.html site/index.html
-          cp receiver.html app.css codec.js sender.js receiver.js site/
+          cp receiver.html app.css codec.js pairing.js sender.js sender-pairing.js receiver.js site/
+          mkdir site/vendor
+          cp vendor/qrcode.js vendor/jsQR.js vendor/qrcode-LICENSE vendor/jsQR-LICENSE site/vendor/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

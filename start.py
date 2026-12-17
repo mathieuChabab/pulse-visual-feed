@@ -43,7 +43,7 @@ def main():
         with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
             s.connect(('8.8.8.8',80));ip=s.getsockname()[0]
     private,rootcert=certificates(ip)
-    allowed={'/sender.html','/receiver.html','/setup.html','/app.css','/sender.js','/receiver.js','/codec.js','/vendor/qrcode.js','/vendor/jsQR.js'}
+    allowed={'/sender.html','/receiver.html','/setup.html','/app.css','/sender.js','/receiver.js','/codec.js','/pairing.js','/sender-pairing.js','/vendor/qrcode.js','/vendor/jsQR.js'}
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             path=self.path.split('?')[0]

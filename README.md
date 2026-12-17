@@ -4,11 +4,15 @@
 
 On the published HTTPS site, open the home page on the desktop to display the Pulse grid. On your iPhone, open `receiver.html`, tap **Start camera**, and aim the rear camera at the full grid, including all four corners. Allow camera access when Safari asks. The hosted pages work without a native app, a certificate profile, or a local server.
 
-## Private pairing in V39
+## Optical pairing in the local V46 review build
 
-Open **Pair your receiver** on the sender and copy the session key. Transfer it privately to the phone, paste it into **Session key**, then tap **Start camera**. The sender creates a fresh random 128-bit key on each page load. Reloading it requires pairing again.
+1. Open the receiver on the phone. Add an optional phone name to its pairing QR. On the desktop, tap **Scan phone** and hold the phone screen in front of the desktop webcam.
+2. Check that the phone label matches. Select **Decline** if you do not want to allow it.
+3. Tap **Start camera** on the phone and point it at the main Pulse grid before the desktop clicks **Allow phone**. The desktop displays that phone's encrypted approval for three seconds, then returns to video. If the phone misses it, select **Hold approval QR until I close it** and click **Resend approval**. Click **Return to video** after the phone shows it was approved.
 
-The optical grid carries AES-GCM encrypted frames. The session key is kept in the open pages and is never included in the grid or sent to a server. Anyone with the key can decode captured frames from that session. The public V38 demo still uses the shared development key.
+After both pages load, pairing and video transfer work through the cameras without a network connection. The local review pages must be opened first while you can reach the desktop server. Both pages keep their pairing state in memory until reload.
+
+Each approved device receives the session key encrypted to that phone. The desktop generates a new video key when a phone is removed. Remaining phones can tap **Show pairing QR** again and aim at the grid while the desktop selects **Resend approval** for them. Removing a phone prevents it from decoding later frames, while recordings made with its earlier key remain decodable. The public V38 demo uses the shared development key.
 
 ### Publish the two pages
 

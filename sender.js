@@ -9,7 +9,23 @@ $('camera').onclick=async()=>{if(stream){stop();return}let incoming;try{if(!navi
 $('test').onclick=()=>{stop();$('scene').value='timer';updateSceneHelp()};
 $('scene').onchange=()=>{stop();updateSceneHelp()};$('colorMode').onchange=resetTransfer;
 function updateSceneHelp(){$('sceneHelp').textContent=$('scene').value==='timer'?'Timer: minutes:seconds.tenths above the frame number. Photograph both screens together to compare delay.':'The live animation is sent as encrypted pixel-grid frames. Choose another scene here, even in full screen.'}
-$('pause').onclick=()=>{running=!running;$('pause').textContent=running?'Pause':'Resume'};$('full').onclick=()=>{$('transmitter').requestFullscreen().catch(e=>$('status').textContent=e.message)};
+$('pause').onclick=()=>{running=!running;$('pause').textContent=running?'Pause':'Resume'};
+$('full').onclick = async () => {
+  try {
+    if (document.fullscreenElement === $('transmitter')) await document.exitFullscreen();
+    else await $('transmitter').requestFullscreen();
+  } catch(error) {
+    $('status').textContent = error.message;
+  }
+};
+if ($('fullscreenControls')) {
+  document.addEventListener('fullscreenchange', () => {
+    const full = document.fullscreenElement === $('transmitter');
+    $(full ? 'fullscreenControls' : 'controlsHome').append($('senderControls'));
+    $(full ? 'fullscreenPairing' : 'pairingHome').append($('pairingControls'));
+    $('full').textContent = full ? 'Exit full screen' : 'Full-screen pixel grid + source';
+  });
+}
 // A pixel font keeps the timer legible after 64 x 48 monochrome sampling.
 const glyphs={'0':['111','101','101','101','111'],'1':['010','110','010','010','111'],'2':['111','001','111','100','111'],'3':['111','001','111','001','111'],'4':['101','101','111','001','001'],'5':['111','100','111','001','111'],'6':['111','100','111','101','111'],'7':['111','001','010','010','010'],'8':['111','101','111','101','111'],'9':['111','101','111','001','111'],':':['000','010','000','010','000'],'.':['000','000','000','000','010']};
 function text(value,x,y){ctx.fillStyle='white';for(const ch of value){const rows=glyphs[ch];rows.forEach((row,dy)=>{for(let dx=0;dx<3;dx++)if(row[dx]==='1')ctx.fillRect(x+dx*2,y+dy*2,2,2)});x+=8}}
@@ -99,18 +115,8 @@ async function transmit() {
     encrypting = false;
   }
 }
-const sessionKey = PulseCodec.grid.randomKey();
-$('linkKey').value = sessionKey;
+let sessionKey = PulseCodec.grid.randomKey();
 keyPromise = PulseCodec.grid.key(sessionKey);
-$('copyKey').onclick = async () => {
-  try {
-    await navigator.clipboard.writeText(sessionKey);
-    $('pairingStatus').textContent = ' Key copied.';
-  } catch {
-    $('linkKey').select();
-    $('pairingStatus').textContent = ' Copy the selected key.';
-  }
-};
 $('rate').onchange=()=>{nextSend=0;sentTimes=[]};
 function tick(t){try{const rate=Number($('rate').value),period=rate>0?1000/rate:0,due=running&&!encrypting&&t+.01>=nextSend;if(due)seq++;source(t);if(due){nextSend=period?(nextSend===0?t+period:Math.max(nextSend+period,t)):t;transmit()}}catch(e){$('status').textContent='Rendering error: '+e.message}finally{requestAnimationFrame(tick)}}window.addEventListener('pagehide',stop);requestAnimationFrame(tick);
 window.addEventListener('load',()=>{$('camera').onclick()});
