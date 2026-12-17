@@ -99,7 +99,18 @@ async function transmit() {
     encrypting = false;
   }
 }
-keyPromise=PulseCodec.grid.key(PulseCodec.grid.DEV_KEY);
+const sessionKey = PulseCodec.grid.randomKey();
+$('linkKey').value = sessionKey;
+keyPromise = PulseCodec.grid.key(sessionKey);
+$('copyKey').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(sessionKey);
+    $('pairingStatus').textContent = ' Key copied.';
+  } catch {
+    $('linkKey').select();
+    $('pairingStatus').textContent = ' Copy the selected key.';
+  }
+};
 $('rate').onchange=()=>{nextSend=0;sentTimes=[]};
 function tick(t){try{const rate=Number($('rate').value),period=rate>0?1000/rate:0,due=running&&!encrypting&&t+.01>=nextSend;if(due)seq++;source(t);if(due){nextSend=period?(nextSend===0?t+period:Math.max(nextSend+period,t)):t;transmit()}}catch(e){$('status').textContent='Rendering error: '+e.message}finally{requestAnimationFrame(tick)}}window.addEventListener('pagehide',stop);requestAnimationFrame(tick);
 window.addEventListener('load',()=>{$('camera').onclick()});

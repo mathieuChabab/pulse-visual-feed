@@ -4,7 +4,11 @@
 
 On the published HTTPS site, open the home page on the desktop to display the Pulse grid. On your iPhone, open `receiver.html`, tap **Start camera**, and aim the rear camera at the full grid, including all four corners. Allow camera access when Safari asks. The hosted pages work without a native app, a certificate profile, or a local server.
 
-**Developer mode is still active.** The shared development key does not restrict who can decode the grid. Use a test scene or non-private footage until private pairing is available.
+## Private pairing in V39
+
+Open **Pair your receiver** on the sender and copy the session key. Transfer it privately to the phone, paste it into **Session key**, then tap **Start camera**. The sender creates a fresh random 128-bit key on each page load. Reloading it requires pairing again.
+
+The optical grid carries AES-GCM encrypted frames. The session key is kept in the open pages and is never included in the grid or sent to a server. Anyone with the key can decode captured frames from that session. The public V38 demo still uses the shared development key.
 
 ### Publish the two pages
 
